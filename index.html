@@ -33,7 +33,16 @@
       <div class="hero-content">
         <h1 id="welcome" tabindex="-1">欢迎来到<br><span>Greada</span> 的个人主页</h1>
         <p>这里记录我做过的项目、走过的学习路线，以及开发中值得留下的笔记。</p>
-        <pre class="hero-code"><code>console.<span>log</span>(<b>'Hello, world!'</b>)</code></pre>
+        <div class="code-window hero-code">
+          <div class="window-bar"><span aria-hidden="true">● ● ●</span> greada.js</div>
+          <pre><code><span>const</span> greada = {
+  interests: ['代码', '小项目'],
+  site: 'GitHub Pages',
+  greeting: 'Hello, world!'
+}
+
+console.<span>log</span>(greada.greeting)</code></pre>
+        </div>
         <div class="actions">
           <a class="button secondary" href="https://github.com/greada3000">访问 GitHub ↗</a>
           <a class="button primary" href="notes.html">开始阅读 →</a>
