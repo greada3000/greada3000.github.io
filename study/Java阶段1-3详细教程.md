@@ -1,0 +1,1415 @@
+# Java 基础阶段 1～3 详细教程
+
+> 适合人群：零基础或刚接触 Java 的学习者  
+> 学习目标：掌握 Java 基本语法、面向对象编程和常用核心类库，并能独立完成一个命令行项目。
+
+## 使用说明
+
+学习每个知识点时，建议按下面的顺序进行：
+
+1. 阅读概念和示例。
+2. 不复制代码，自己重新输入一遍。
+3. 修改示例中的数据，观察结果。
+4. 独立完成练习。
+5. 遇到错误时，先阅读异常名称和第一条指向自己代码的堆栈信息。
+
+本文示例以 Java 17 或更高版本为基准。源文件名通常应与 `public class` 的类名一致。
+
+---
+
+# 第一阶段：Java 编程基础
+
+## 1. JDK、JVM、JRE 与开发环境
+
+Java 程序的基本运行过程是：
+
+```text
+源代码 Hello.java → javac 编译 → 字节码 Hello.class → JVM 执行
+```
+
+- **JDK**：Java 开发工具包，包含编译器、运行工具和标准类库。
+- **JVM**：Java 虚拟机，负责执行字节码。
+- **JRE**：Java 运行环境。现代 JDK 已包含运行程序所需组件，通常不必单独安装。
+- **IDE**：集成开发环境。推荐 IntelliJ IDEA，也可以使用 VS Code 或 Eclipse。
+
+检查环境：
+
+```bash
+java -version
+javac -version
+```
+
+第一个程序：
+
+```java
+public class HelloWorld {
+    public static void main(String[] args) {
+        System.out.println("Hello, Java!");
+    }
+}
+```
+
+命令行编译与运行：
+
+```bash
+javac HelloWorld.java
+java HelloWorld
+```
+
+`main` 是程序入口。`System.out.println` 输出内容并换行；`System.out.print` 输出后不换行。
+
+### 常见错误
+
+- 文件名与 `public class` 类名不一致。
+- 中文标点混入代码。
+- 漏写分号、括号或双引号。
+- 执行 `java HelloWorld.class`；正确写法是 `java HelloWorld`。
+
+### 练习
+
+输出自己的姓名、年龄和一句学习目标，每项占一行。
+
+## 2. 注释、标识符与代码规范
+
+```java
+// 单行注释
+
+/*
+ 多行注释
+*/
+
+/**
+ * 文档注释，可由 Javadoc 生成文档。
+ */
+```
+
+标识符是变量、方法、类等元素的名字。它不能以数字开头，不能使用 Java 关键字，区分大小写。
+
+常用命名规范：
+
+- 类名：大驼峰，如 `StudentService`。
+- 变量和方法：小驼峰，如 `studentName`、`calculateTotal()`。
+- 常量：全大写并用下划线分隔，如 `MAX_SIZE`。
+- 包名：全小写，如 `com.example.demo`。
+
+名称应表达用途，避免使用 `a`、`x1` 等无意义名称。
+
+## 3. 变量、常量与数据类型
+
+变量是有名称的存储空间：
+
+```java
+int age = 18;
+age = 19;
+
+final double PI = 3.1415926;
+// PI = 3.14; // 编译错误：final 变量只能赋值一次
+```
+
+Java 有 8 种基本数据类型：
+
+| 类型 |范围 | 示例 | 占用字节|二进制位数|
+|---|---|---|---|---|
+| `byte` | -2⁷ ~ 2⁷-1 | `byte level = 10;` |1 字节|8 位|
+| `short` | -2¹⁵ ~ 2¹⁵-1 | `short year = 2026;` |2 字节|16 位|
+| `int` | -2³¹ ~ 2³¹-1 | `int count = 100;` |4 字节|32 位|
+| `long` | -2⁶³ ~ 2⁶³-1 | `long population = 8_000_000_000L;` |8 字节|64 位|
+| `float` | 单精度小数 | `float price = 3.5F;` |4 字节|32 位|
+| `double` | 双精度浮点数（浮点默认） | `double score = 95.5;` |8 字节|64 位|
+| `char` | Unicode 字符 0 ~ 65535 | `char grade = 'A';` |2 字节|16 位|
+| `boolean` | 真或假 | `boolean passed = true;` ||JVM 内部 1bit，数组中占 1 字节|
+
+`String` 不是基本类型，而是引用类型：
+
+```java
+String name = "小明";
+```
+
+整数默认是 `int`，小数默认是 `double`。数字中的下划线只提高可读性，不影响数值。
+
+### 类型转换
+
+小范围类型转大范围类型通常可自动完成：
+
+```java
+int count = 100;
+long total = count;
+double value = total;
+```
+
+大范围转小范围需要强制转换，可能损失数据：
+
+```java
+double price = 19.99;
+int whole = (int) price; // 19，直接截断小数部分
+```
+
+### 包装类型
+
+每个基本类型都有对应的包装类，例如 `int` 对应 `Integer`，`double` 对应 `Double`。集合只能存放引用类型，因此常见 `List<Integer>`。
+
+```java
+Integer number = 10; // 自动装箱
+int value = number;  // 自动拆箱
+int parsed = Integer.parseInt("123");
+```
+
+包装类型可能为 `null`，自动拆箱 `null` 会产生 `NullPointerException`。
+
+### 练习
+
+声明变量保存商品名称、单价、数量和是否有库存，计算并输出总价。
+
+## 4. 运算符
+
+### 算术运算符
+
+```java
+int a = 7;
+int b = 2;
+System.out.println(a + b); // 9
+System.out.println(a - b); // 5
+System.out.println(a * b); // 14
+System.out.println(a / b); // 3，整数除法
+System.out.println(a % b); // 1，余数
+System.out.println((double) a / b); // 3.5
+```
+
+`++` 和 `--` 会使数值加一或减一。前置形式先变化再取值，后置形式先取值再变化。实际项目中不要在复杂表达式中混用。
+
+### 赋值与复合赋值
+
+```java
+int score = 10;
+score += 5; // 等价于 score = score + 5
+score *= 2;
+```
+
+### 比较与逻辑运算符
+
+```java
+int age = 20;
+boolean adult = age >= 18;
+boolean allowed = age >= 18 && age <= 60;
+boolean special = age < 12 || age > 65;
+boolean denied = !allowed;
+```
+
+`&&` 和 `||` 具有短路特性：结果确定后，右侧表达式不会继续执行。
+
+### 三元运算符
+
+```java
+String result = age >= 18 ? "成年" : "未成年";
+```
+
+### 字符串拼接
+
+```java
+System.out.println("结果：" + 1 + 2);       // 结果：12
+System.out.println("结果：" + (1 + 2));     // 结果：3
+```
+
+## 5. 输入与输出
+
+使用 `Scanner` 读取控制台输入：
+
+```java
+import java.util.Scanner;
+
+public class InputDemo {
+    public static void main(String[] args) {
+        Scanner scanner = new Scanner(System.in);
+
+        System.out.print("请输入姓名：");
+        String name = scanner.nextLine();
+
+        System.out.print("请输入年龄：");
+        int age = scanner.nextInt();
+
+        System.out.printf("你好，%s，你今年 %d 岁。%n", name, age);
+        scanner.close();
+    }
+}
+```
+
+常用方法有 `nextInt()`、`nextDouble()`、`next()` 和 `nextLine()`。`nextInt()` 不读取行尾换行符，紧接着调用 `nextLine()` 时可能读到空字符串。可以额外调用一次 `nextLine()` 消耗换行，或者统一读取字符串后再转换。
+
+## 6. 条件判断
+
+### if / else if / else
+
+```java
+int score = 86;
+
+if (score < 0 || score > 100) {
+    System.out.println("成绩无效");
+} else if (score >= 90) {
+    System.out.println("优秀");
+} else if (score >= 60) {
+    System.out.println("及格");
+} else {
+    System.out.println("不及格");
+}
+```
+
+条件必须是 `boolean`。注意不要把比较 `==` 写成赋值 `=`。
+
+### switch
+
+传统写法：
+
+```java
+int day = 2;
+switch (day) {
+    case 1:
+        System.out.println("星期一");
+        break;
+    case 2:
+        System.out.println("星期二");
+        break;
+    default:
+        System.out.println("无效日期");
+}
+```
+
+现代 switch 表达式：
+
+```java
+String dayName = switch (day) {
+    case 1 -> "星期一";
+    case 2 -> "星期二";
+    case 3 -> "星期三";
+    default -> "无效日期";
+};
+```
+
+传统 `switch` 忘记 `break` 会继续执行后续分支，这叫穿透。
+
+### 练习
+
+输入年份，判断它是否为闰年。规则：能被 400 整除，或者能被 4 整除但不能被 100 整除。
+
+## 7. 循环
+
+### for 循环
+
+```java
+int sum = 0;
+for (int i = 1; i <= 100; i++) {
+    sum += i;
+}
+System.out.println(sum);
+```
+
+### while 与 do-while
+
+```java
+int count = 3;
+while (count > 0) {
+    System.out.println(count);
+    count--;
+}
+
+int input;
+do {
+    input = 0; // do-while 的循环体至少执行一次
+} while (input != 0);
+```
+
+### break 与 continue
+
+- `break`：立即结束当前循环。
+- `continue`：跳过本轮剩余代码，进入下一轮。
+
+```java
+for (int i = 1; i <= 10; i++) {
+    if (i == 5) {
+        continue;
+    }
+    if (i == 9) {
+        break;
+    }
+    System.out.println(i);
+}
+```
+
+### 嵌套循环
+
+```java
+for (int row = 1; row <= 5; row++) {
+    for (int column = 1; column <= row; column++) {
+        System.out.print("*");
+    }
+    System.out.println();
+}
+```
+
+### 常见错误
+
+- 边界多一次或少一次，如混淆 `<` 和 `<=`。
+- 循环条件永远为真，造成死循环。
+- 在循环体内错误修改循环变量。
+
+### 练习
+
+1. 输出 1～100 中所有能被 3 整除的数。
+2. 输出九九乘法表。
+3. 输入一个正整数，判断它是否为质数。
+
+## 8. 方法
+
+方法用于封装一段可复用的行为：
+
+```java
+public class MethodDemo {
+    public static void main(String[] args) {
+        int result = add(3, 5);
+        System.out.println(result);
+        greet("小明");
+    }
+
+    static int add(int left, int right) {
+        return left + right;
+    }
+
+    static void greet(String name) {
+        System.out.println("你好，" + name);
+    }
+}
+```
+
+方法包含访问修饰符、是否为 `static`、返回类型、方法名、参数列表和方法体。返回类型为 `void` 表示不返回结果。
+
+### 参数与返回值
+
+Java 永远采用值传递：调用方法时，传入的是变量值的副本。对于对象，复制的是对象引用的值，所以方法可以通过该引用修改对象内容，但不能替换调用方变量本身。
+
+### 方法重载
+
+同一个类中可以有名称相同、参数列表不同的方法：
+
+```java
+static int max(int a, int b) {
+    return a > b ? a : b;
+}
+
+static double max(double a, double b) {
+    return a > b ? a : b;
+}
+```
+
+仅返回类型不同不能构成重载。
+
+### 可变参数
+
+```java
+static int sum(int... numbers) {
+    int result = 0;
+    for (int number : numbers) {
+        result += number;
+    }
+    return result;
+}
+```
+
+可变参数本质上是数组，并且必须放在参数列表最后。
+
+### 递归
+
+```java
+static long factorial(int n) {
+    if (n <= 1) {
+        return 1;
+    }
+    return n * factorial(n - 1);
+}
+```
+
+递归必须有终止条件。层数太深会导致 `StackOverflowError`，简单循环通常更安全。
+
+## 9. 数组
+
+数组长度固定，元素类型相同：
+
+```java
+int[] scores = {90, 85, 76};
+System.out.println(scores[0]);
+scores[1] = 88;
+System.out.println(scores.length);
+```
+
+索引从 0 开始，最后一个索引是 `length - 1`。越界访问会抛出 `ArrayIndexOutOfBoundsException`。
+
+```java
+int[] numbers = new int[5]; // 元素默认都是 0
+
+for (int i = 0; i < scores.length; i++) {
+    System.out.println(scores[i]);
+}
+
+for (int score : scores) {
+    System.out.println(score);
+}
+```
+
+增强 for 循环适合读取每个元素，但不适合依赖索引或直接替换数组元素的场景。
+
+常用工具：
+
+```java
+import java.util.Arrays;
+
+Arrays.sort(scores);
+System.out.println(Arrays.toString(scores));
+int index = Arrays.binarySearch(scores, 88); // 使用前应先排序
+int[] copy = Arrays.copyOf(scores, scores.length);
+```
+
+二维数组：
+
+```java
+int[][] matrix = {
+    {1, 2, 3},
+    {4, 5, 6}
+};
+System.out.println(matrix[1][2]); // 6
+```
+
+### 练习
+
+计算数组的最大值、最小值、总和和平均值，不使用 Stream API。
+
+## 10. 字符串基础
+
+`String` 是不可变对象。看似修改字符串的操作，实际会创建新字符串：
+
+```java
+String text = "Java";
+text = text + " 入门";
+```
+
+常用方法：
+
+```java
+String text = "  Hello Java  ";
+System.out.println(text.length());
+System.out.println(text.trim());
+System.out.println(text.toLowerCase());
+System.out.println(text.contains("Java"));
+System.out.println(text.substring(2, 7)); // 左闭右开
+System.out.println(text.replace("Java", "World"));
+String[] parts = "a,b,c".split(",");
+```
+
+比较内容必须使用 `equals`：
+
+```java
+String input = new String("Java");
+System.out.println(input.equals("Java")); // true
+System.out.println(input == "Java");      // 通常为 false，比较的是引用
+```
+
+忽略大小写可用 `equalsIgnoreCase`。如果变量可能为 `null`，优先写常量在前：`"Java".equals(input)`。
+
+### 第一阶段项目：学生成绩统计器
+
+要求：
+
+1. 输入学生人数以及每名学生的姓名和成绩。
+2. 验证人数大于 0，成绩位于 0～100。
+3. 输出最高分、最低分、平均分和及格人数。
+4. 按成绩给出等级。
+5. 将输入、统计、等级判断拆成不同方法。
+
+---
+
+# 第二阶段：面向对象编程
+
+## 11. 类与对象
+
+类是对象的模板，对象是类的实例。类通常同时封装状态和行为：
+
+```java
+public class Student {
+    String name;
+    int age;
+
+    void introduce() {
+        System.out.println("我是" + name + "，今年" + age + "岁");
+    }
+}
+```
+
+创建和使用对象：
+
+```java
+Student student = new Student();
+student.name = "小明";
+student.age = 18;
+student.introduce();
+```
+
+`new Student()` 在堆中创建对象，变量 `student` 保存指向该对象的引用。多个变量可以引用同一个对象。
+
+## 12. 构造方法与 this
+
+构造方法在创建对象时执行，名称与类名相同且没有返回类型：
+
+```java
+public class Student {
+    private String name;
+    private int age;
+
+    public Student(String name, int age) {
+        this.name = name;
+        this.age = age;
+    }
+
+    public Student(String name) {
+        this(name, 0); // 必须是构造方法中的第一条语句
+    }
+}
+```
+
+`this` 表示当前对象，用于区分成员变量与同名参数，也可调用本类其他构造方法。只要显式声明了构造方法，编译器就不再提供无参构造方法。
+
+## 13. 封装与访问权限
+
+封装让对象自己维护有效状态。成员变量通常设为 `private`，通过方法提供受控访问：
+
+```java
+public class BankAccount {
+    private double balance;
+
+    public double getBalance() {
+        return balance;
+    }
+
+    public void deposit(double amount) {
+        if (amount <= 0) {
+            throw new IllegalArgumentException("存款金额必须大于 0");
+        }
+        balance += amount;
+    }
+}
+```
+
+访问权限从宽到窄：
+
+| 修饰符 | 同类 | 同包 | 子类 | 任意位置 |
+|---|---:|---:|---:|---:|
+| `public` | 是 | 是 | 是 | 是 |
+| `protected` | 是 | 是 | 是 | 受规则限制 |
+| 默认（不写） | 是 | 是 | 否 | 否 |
+| `private` | 是 | 否 | 否 | 否 |
+
+Getter/Setter 不是必须机械添加。对象有业务规则时，应提供 `deposit`、`changePassword` 等表达意图的方法。
+
+## 14. static 与 final
+
+`static` 成员属于类，而不是某一个对象：
+
+```java
+public class User {
+    private static int count = 0;
+    private final long id;
+
+    public User(long id) {
+        this.id = id;
+        count++;
+    }
+
+    public static int getCount() {
+        return count;
+    }
+}
+```
+
+静态方法不能直接访问实例成员，因为它没有当前对象 `this`。
+
+`final` 的含义取决于位置：
+
+- final 变量：只能赋值一次。
+- final 方法：不能被子类重写。
+- final 类：不能被继承。
+- final 引用：不能指向另一个对象，但对象内部状态仍可能改变。
+
+常量常写为：
+
+```java
+public static final int MAX_RETRY_COUNT = 3;
+```
+
+## 15. 继承与 super
+
+继承表达“是一个”的关系：
+
+```java
+public class Animal {
+    protected String name;
+
+    public Animal(String name) {
+        this.name = name;
+    }
+
+    public void speak() {
+        System.out.println("动物发出声音");
+    }
+}
+
+public class Dog extends Animal {
+    public Dog(String name) {
+        super(name);
+    }
+
+    @Override
+    public void speak() {
+        System.out.println(name + "：汪汪");
+    }
+}
+```
+
+`super(...)` 调用父类构造方法，必须是子类构造方法的第一条语句。Java 类只支持单继承，但一个类可以实现多个接口。
+
+优先根据真实关系选择继承；只是“拥有一个”时通常使用组合，例如 `Car` 拥有一个 `Engine`。
+
+## 16. 方法重写与多态
+
+重写是子类提供与父类方法相同签名的新实现。建议始终添加 `@Override`，让编译器帮助检查。
+
+```java
+Animal animal = new Dog("旺财");
+animal.speak(); // 调用 Dog 的实现
+```
+
+父类引用指向子类对象，这就是多态的常见形式。编译阶段根据引用类型检查能否调用，运行阶段根据实际对象决定执行哪个重写方法。
+
+向下转型前应检查类型：
+
+```java
+if (animal instanceof Dog dog) {
+    dog.speak();
+}
+```
+
+错误的强制转换会抛出 `ClassCastException`。
+
+## 17. 抽象类与接口
+
+抽象类不能直接实例化，可以包含字段、构造方法、普通方法和抽象方法：
+
+```java
+public abstract class Shape {
+    public abstract double area();
+
+    public void printArea() {
+        System.out.println(area());
+    }
+}
+```
+
+接口主要描述对象具备的能力：
+
+```java
+public interface Payable {
+    void pay(double amount);
+
+    default void printReceipt() {
+        System.out.println("支付完成");
+    }
+}
+
+public class Alipay implements Payable {
+    @Override
+    public void pay(double amount) {
+        System.out.println("支付宝支付：" + amount);
+    }
+}
+```
+
+选择原则：
+
+- 多个类需要共享状态和基础实现时，可考虑抽象类。
+- 需要定义跨类层级的能力或契约时，优先接口。
+- 面向接口编程能减少调用方对具体实现的依赖。
+
+## 18. Object、equals 与 hashCode
+
+所有类最终都继承 `Object`。常用方法包括 `toString()`、`equals()` 和 `hashCode()`。
+
+```java
+import java.util.Objects;
+
+public class Student {
+    private final long id;
+    private final String name;
+
+    public Student(long id, String name) {
+        this.id = id;
+        this.name = name;
+    }
+
+    @Override
+    public boolean equals(Object other) {
+        if (this == other) return true;
+        if (!(other instanceof Student student)) return false;
+        return id == student.id;
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(id);
+    }
+
+    @Override
+    public String toString() {
+        return "Student{id=" + id + ", name='" + name + "'}";
+    }
+}
+```
+
+相等对象必须拥有相同的哈希值，因此重写 `equals` 时通常必须同时重写 `hashCode`。参与哈希计算的字段放入 `HashSet` 或作为 `HashMap` 键后不应改变。
+
+## 19. 包与 import
+
+包用于组织类并避免重名：
+
+```java
+package com.example.school.model;
+
+import java.util.List;
+```
+
+目录结构通常与包名一致。避免使用默认包。`java.lang` 下的类会自动导入，其他包一般需要 `import`。
+
+## 20. 枚举
+
+枚举用于表示有限且固定的一组值，比字符串或魔法数字安全：
+
+```java
+public enum OrderStatus {
+    CREATED("已创建"),
+    PAID("已支付"),
+    CANCELLED("已取消");
+
+    private final String description;
+
+    OrderStatus(String description) {
+        this.description = description;
+    }
+
+    public String getDescription() {
+        return description;
+    }
+}
+```
+
+枚举可以包含字段、构造方法和方法。比较枚举时可以使用 `==`。
+
+## 21. 注解
+
+注解为代码添加元数据。常见注解：
+
+- `@Override`：声明方法重写父类或接口方法。
+- `@Deprecated`：标记不建议继续使用的元素。
+- `@SuppressWarnings`：抑制指定编译警告，应谨慎使用。
+- `@FunctionalInterface`：声明函数式接口。
+
+自定义注解基础示例：
+
+```java
+import java.lang.annotation.ElementType;
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
+import java.lang.annotation.Target;
+
+@Retention(RetentionPolicy.RUNTIME)
+@Target(ElementType.METHOD)
+public @interface LogExecution {
+    String value() default "";
+}
+```
+
+注解本身通常不执行逻辑，需要编译器、框架或反射代码读取并处理。
+
+## 22. 内部类
+
+Java 支持成员内部类、静态嵌套类、局部类和匿名内部类。
+
+```java
+public class Outer {
+    private int value = 10;
+
+    class Inner {
+        void print() {
+            System.out.println(value);
+        }
+    }
+
+    static class Helper {
+        static void help() {
+            System.out.println("帮助方法");
+        }
+    }
+}
+```
+
+非静态内部类持有外部类实例的引用；静态嵌套类不持有。匿名内部类常用于一次性实现接口，但单方法接口现在通常用 Lambda 更简洁。
+
+### 第二阶段项目：图书借阅系统
+
+建议设计：
+
+- `Book`：编号、书名、作者、借阅状态。
+- `User`：用户编号、姓名、已借图书。
+- `Library`：添加、查询、借出和归还图书。
+- `Borrowable`：定义借阅能力。
+- `BookStatus`：使用枚举表示状态。
+
+要求使用封装、构造方法、集合、接口、枚举、异常和至少一个合理的多态场景。
+
+---
+
+# 第三阶段：Java 核心类库
+
+## 23. 集合框架概览
+
+数组长度固定，集合可以动态增减元素。主要接口：
+
+```text
+Collection
+├── List：有顺序、可重复
+├── Set：通常不允许重复
+└── Queue：队列
+
+Map：键值映射，不属于 Collection
+```
+
+变量类型优先写接口，实现类型写在 `new` 后：
+
+```java
+List<String> names = new ArrayList<>();
+```
+
+### List
+
+```java
+import java.util.ArrayList;
+import java.util.List;
+
+List<String> names = new ArrayList<>();
+names.add("小明");
+names.add("小红");
+names.add("小明");
+System.out.println(names.get(0));
+names.set(0, "小刚");
+names.remove("小红");
+```
+
+- `ArrayList`：查询快，尾部添加常用，是默认选择。
+- `LinkedList`：链表结构，也实现 `Deque`；随机索引访问较慢。
+
+遍历时不要在增强 for 循环中直接调用集合的 `remove`，否则可能产生 `ConcurrentModificationException`。可用迭代器或 `removeIf`：
+
+```java
+names.removeIf(name -> name.startsWith("小"));
+```
+
+### Set
+
+```java
+import java.util.HashSet;
+import java.util.Set;
+
+Set<String> tags = new HashSet<>();
+tags.add("Java");
+tags.add("Java");
+System.out.println(tags.size()); // 1
+```
+
+- `HashSet`：基于哈希，无固定遍历顺序。
+- `LinkedHashSet`：保留插入顺序。
+- `TreeSet`：按自然顺序或比较器排序。
+
+自定义对象能否正确去重取决于 `equals` 和 `hashCode`。
+
+### Map
+
+```java
+import java.util.HashMap;
+import java.util.Map;
+
+Map<String, Integer> scores = new HashMap<>();
+scores.put("小明", 90);
+scores.put("小红", 95);
+scores.put("小明", 92); // 相同键覆盖旧值
+
+int score = scores.getOrDefault("小刚", 0);
+for (Map.Entry<String, Integer> entry : scores.entrySet()) {
+    System.out.println(entry.getKey() + ": " + entry.getValue());
+}
+```
+
+- `HashMap`：最常用，无固定顺序。
+- `LinkedHashMap`：保留插入或访问顺序。
+- `TreeMap`：根据键排序。
+
+### Queue 与 Deque
+
+```java
+import java.util.ArrayDeque;
+import java.util.Deque;
+
+Deque<String> queue = new ArrayDeque<>();
+queue.offer("任务1");
+queue.offer("任务2");
+System.out.println(queue.poll()); // 任务1
+
+Deque<Integer> stack = new ArrayDeque<>();
+stack.push(1);
+stack.push(2);
+System.out.println(stack.pop()); // 2
+```
+
+现代 Java 中通常使用 `ArrayDeque` 代替旧的 `Stack` 类。
+
+## 24. 泛型
+
+泛型让类型错误尽早在编译期发现：
+
+```java
+List<String> names = new ArrayList<>();
+names.add("Java");
+// names.add(123); // 编译错误
+```
+
+泛型类：
+
+```java
+public class Box<T> {
+    private T value;
+
+    public void set(T value) {
+        this.value = value;
+    }
+
+    public T get() {
+        return value;
+    }
+}
+```
+
+泛型方法：
+
+```java
+static <T> T first(List<T> values) {
+    return values.get(0);
+}
+```
+
+通配符：
+
+```java
+static double sum(List<? extends Number> numbers) {
+    double result = 0;
+    for (Number number : numbers) {
+        result += number.doubleValue();
+    }
+    return result;
+}
+
+static void addDefaults(List<? super Integer> values) {
+    values.add(0);
+}
+```
+
+记忆原则：需要读取某类及其子类时使用 `extends`；需要写入某类及其子类对象时常使用 `super`，即 PECS：Producer Extends, Consumer Super。
+
+由于类型擦除，不能直接 `new T()`，也不能创建 `new T[10]`，运行时也不能检查 `obj instanceof List<String>`。
+
+## 25. 异常处理
+
+异常表示程序执行中的非正常情况：
+
+- 检查型异常：编译器要求捕获或声明，如 `IOException`。
+- 非检查型异常：`RuntimeException` 及其子类，如参数非法、空指针和数组越界。
+- `Error`：通常表示 JVM 或环境的严重问题，一般不由业务代码处理。
+
+```java
+try {
+    int number = Integer.parseInt("abc");
+    System.out.println(number);
+} catch (NumberFormatException exception) {
+    System.out.println("请输入有效整数");
+} finally {
+    System.out.println("无论是否异常通常都会执行");
+}
+```
+
+抛出和声明异常：
+
+```java
+static void setAge(int age) {
+    if (age < 0) {
+        throw new IllegalArgumentException("年龄不能为负数");
+    }
+}
+```
+
+自定义异常：
+
+```java
+public class InsufficientBalanceException extends RuntimeException {
+    public InsufficientBalanceException(String message) {
+        super(message);
+    }
+}
+```
+
+实践原则：
+
+- 不要使用空的 `catch` 悄悄吞掉异常。
+- 捕获你能处理的具体异常，不要到处捕获 `Exception`。
+- 异常信息应说明发生了什么，并保留原始异常作为 cause。
+- 可恢复的输入错误可以提示重试；编程错误应修复根因。
+
+## 26. 日期与时间 API
+
+优先使用 `java.time`：
+
+```java
+import java.time.Duration;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.Period;
+import java.time.format.DateTimeFormatter;
+
+LocalDate today = LocalDate.now();
+LocalDate birthday = LocalDate.of(2000, 5, 20);
+Period age = Period.between(birthday, today);
+
+LocalDateTime now = LocalDateTime.now();
+DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+String formatted = now.format(formatter);
+LocalDateTime parsed = LocalDateTime.parse(formatted, formatter);
+```
+
+- `LocalDate`：日期，无时区。
+- `LocalTime`：时间，无日期和时区。
+- `LocalDateTime`：日期时间，无时区。
+- `Instant`：时间线上的瞬间，适合时间戳。
+- `ZonedDateTime`：带时区规则的日期时间。
+- `Period`：年月日之间的差值。
+- `Duration`：秒和纳秒精度的时间量。
+
+这些类型大多不可变且线程安全。跨地区系统不要把 `LocalDateTime` 当作绝对时间点。
+
+## 27. 文件与 I/O
+
+现代文件操作优先使用 `Path` 和 `Files`：
+
+```java
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+
+public class FileDemo {
+    public static void main(String[] args) throws IOException {
+        Path path = Path.of("notes.txt");
+        Files.writeString(path, "第一行\n第二行", StandardCharsets.UTF_8);
+
+        String content = Files.readString(path, StandardCharsets.UTF_8);
+        List<String> lines = Files.readAllLines(path, StandardCharsets.UTF_8);
+        System.out.println(content);
+    }
+}
+```
+
+大文件不要一次性全部读入内存，可按行流式处理：
+
+```java
+try (var lines = Files.lines(Path.of("large.txt"), StandardCharsets.UTF_8)) {
+    lines.filter(line -> !line.isBlank()).forEach(System.out::println);
+}
+```
+
+try-with-resources 会自动关闭实现 `AutoCloseable` 的资源：
+
+```java
+try (var reader = Files.newBufferedReader(Path.of("notes.txt"))) {
+    System.out.println(reader.readLine());
+}
+```
+
+文本数据必须明确字符编码，通常选 UTF-8。二进制数据使用字节流，文本使用字符流。
+
+## 28. Lambda 表达式与函数式接口
+
+只有一个抽象方法的接口称为函数式接口：
+
+```java
+@FunctionalInterface
+interface Calculator {
+    int calculate(int a, int b);
+}
+
+Calculator add = (a, b) -> a + b;
+System.out.println(add.calculate(2, 3));
+```
+
+标准函数式接口：
+
+| 接口 | 输入 | 输出 | 常见用途 |
+|---|---|---|---|
+| `Predicate<T>` | T | boolean | 条件判断 |
+| `Function<T,R>` | T | R | 类型转换 |
+| `Consumer<T>` | T | 无 | 消费数据 |
+| `Supplier<T>` | 无 | T | 提供数据 |
+| `UnaryOperator<T>` | T | T | 同类型转换 |
+
+方法引用是 Lambda 的简写：
+
+```java
+names.forEach(System.out::println);
+```
+
+Lambda 可捕获局部变量，但该变量必须是 final 或“事实上不再改变”的变量。
+
+## 29. Stream API
+
+Stream 用声明式方式处理数据序列。典型流程是：数据源 → 中间操作 → 终止操作。
+
+```java
+import java.util.List;
+
+List<String> names = List.of("Alice", "Bob", "Amy", "David");
+
+List<String> result = names.stream()
+    .filter(name -> name.startsWith("A"))
+    .map(String::toUpperCase)
+    .sorted()
+    .toList();
+```
+
+常见操作：
+
+- 中间操作：`filter`、`map`、`flatMap`、`distinct`、`sorted`、`limit`。
+- 终止操作：`toList`、`forEach`、`count`、`reduce`、`collect`、`findFirst`。
+
+统计示例：
+
+```java
+int total = List.of(10, 20, 30).stream()
+    .mapToInt(Integer::intValue)
+    .sum();
+```
+
+分组示例：
+
+```java
+import java.util.Map;
+import java.util.stream.Collectors;
+
+Map<Integer, List<String>> byLength = names.stream()
+    .collect(Collectors.groupingBy(String::length));
+```
+
+注意事项：
+
+- Stream 通常只能消费一次。
+- 中间操作是惰性的，只有终止操作触发计算。
+- 避免在 Stream 中修改外部状态。
+- 简单循环更清晰时不必强行使用 Stream。
+
+## 30. Optional
+
+`Optional<T>` 表示一个结果可能存在，也可能不存在，常用于方法返回值：
+
+```java
+import java.util.Optional;
+
+static Optional<String> findName(long id) {
+    return id == 1 ? Optional.of("小明") : Optional.empty();
+}
+
+String name = findName(2)
+    .map(String::toUpperCase)
+    .orElse("未知用户");
+```
+
+常用创建方式：
+
+```java
+Optional.of("value");          // 参数不能为 null
+Optional.ofNullable(value);    // 参数可以为 null
+Optional.empty();
+```
+
+`orElse` 的备选值总会先计算；备选值创建成本较高时使用 `orElseGet`。不要用 `isPresent()` 加 `get()` 把它写回传统空值判断，也通常不要把 `Optional` 用作实体字段或方法参数。
+
+## 31. 正则表达式
+
+正则表达式用于匹配文本模式：
+
+```java
+String phone = "13812345678";
+boolean valid = phone.matches("1[3-9]\\d{9}");
+```
+
+Java 字符串本身使用反斜杠转义，所以正则中的 `\d` 要写成 `"\\d"`。
+
+使用 `Pattern` 和 `Matcher` 查找内容：
+
+```java
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+Pattern pattern = Pattern.compile("[A-Za-z]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}");
+Matcher matcher = pattern.matcher("联系 test@example.com 获取帮助");
+
+while (matcher.find()) {
+    System.out.println(matcher.group());
+}
+```
+
+正则适合格式匹配，但不能完整验证所有复杂语义。例如电子邮箱、日期和密码规则通常还需要额外业务判断。
+
+## 32. 反射基础
+
+反射允许程序在运行时检查类结构并操作对象，是许多框架的基础：
+
+```java
+import java.lang.reflect.Method;
+
+Class<String> type = String.class;
+System.out.println(type.getName());
+
+for (Method method : type.getDeclaredMethods()) {
+    System.out.println(method.getName());
+}
+```
+
+三种常见获取 `Class` 的方式：
+
+```java
+Class<String> first = String.class;
+Class<?> second = "hello".getClass();
+Class<?> third = Class.forName("java.lang.String");
+```
+
+反射功能强大，但会降低类型安全和可读性，也可能带来性能及模块访问限制。业务代码中应优先使用普通方法调用，只有实现通用框架、序列化、依赖注入等机制时再考虑反射。
+
+## 33. StringBuilder 与不可变对象
+
+循环中频繁拼接字符串会创建许多临时对象，应使用 `StringBuilder`：
+
+```java
+StringBuilder builder = new StringBuilder();
+for (int i = 1; i <= 3; i++) {
+    builder.append(i).append(",");
+}
+String result = builder.toString();
+```
+
+不可变对象创建后状态不改变，更容易理解和安全共享。设计方法：
+
+- 类可设为 `final`，避免子类破坏约束。
+- 字段使用 `private final`。
+- 构造后不提供修改状态的方法。
+- 对可变字段进行防御性复制。
+
+Java 记录类适合表达简单不可变数据：
+
+```java
+public record Point(int x, int y) {}
+```
+
+编译器会生成构造方法、访问器、`equals`、`hashCode` 和 `toString`。
+
+## 34. 堆、栈与垃圾回收基础
+
+简化理解：
+
+- 每次方法调用会创建栈帧，保存局部变量、参数和调用信息。
+- 对象通常创建在堆中，局部引用变量可位于栈帧中。
+- 类的元数据由 JVM 的专门区域管理。
+- 当对象不再能从 GC Roots 访问时，它就具备被垃圾回收的条件。
+
+```java
+Student student = new Student(1, "小明");
+student = null;
+```
+
+把引用设为 `null` 不代表对象会立即回收，也通常不需要手动这样做。Java 没有可靠的“强制立即 GC”机制。资源释放不能依赖垃圾回收，文件、网络连接等资源应使用 try-with-resources 及时关闭。
+
+### 第三阶段项目：命令行通讯录
+
+功能要求：
+
+1. 联系人包含编号、姓名、手机号、邮箱和创建时间。
+2. 使用 `List` 或 `Map` 保存联系人。
+3. 支持新增、删除、修改、按编号查询和按姓名模糊搜索。
+4. 使用正则表达式进行基础手机号、邮箱校验。
+5. 使用 Stream 完成筛选、排序和统计。
+6. 将数据以 UTF-8 文本格式保存到文件，程序启动时加载。
+7. 对无效输入、自定义业务错误和文件异常进行合理处理。
+8. 使用接口隔离数据存储方式，例如 `ContactRepository`。
+
+建议结构：
+
+```text
+contact-app/
+└── src/
+    └── main/
+        └── java/
+            └── com/example/contact/
+                ├── App.java
+                ├── model/Contact.java
+                ├── repository/ContactRepository.java
+                ├── repository/FileContactRepository.java
+                ├── service/ContactService.java
+                └── exception/ContactNotFoundException.java
+```
+
+---
+
+# 综合复习清单
+
+完成本文后，应能回答并实际演示以下问题：
+
+- Java 源代码怎样编译和运行？
+- 基本类型和引用类型有什么区别？
+- `==` 与 `equals` 有什么区别？
+- 如何正确选择条件、循环、数组和方法？
+- Java 为什么说只有值传递？
+- 封装、继承、多态分别解决什么问题？
+- 接口和抽象类如何选择？
+- 重载与重写有什么区别？
+- 为什么重写 `equals` 时通常也要重写 `hashCode`？
+- `List`、`Set`、`Map` 分别适合什么场景？
+- 泛型解决了什么问题？`extends` 和 `super` 怎么选择？
+- 检查型异常与非检查型异常有什么区别？
+- 如何安全地读写文件并关闭资源？
+- Lambda、函数式接口和 Stream 之间是什么关系？
+- `Optional` 适合在哪里使用？
+- 为什么 `String` 不可变，何时使用 `StringBuilder`？
+- 栈、堆、对象引用和垃圾回收之间有什么关系？
+
+# 推荐学习节奏
+
+如果每天学习 2 小时，可采用以下安排：
+
+| 周次 | 内容 | 产出 |
+|---|---|---|
+| 第 1 周 | 环境、变量、运算符、输入输出、条件 | 计算器、闰年判断 |
+| 第 2 周 | 循环、方法、数组、字符串 | 成绩统计器 |
+| 第 3 周 | 类、对象、封装、构造方法 | 银行账户模型 |
+| 第 4 周 | 继承、多态、接口、枚举 | 图书借阅系统 |
+| 第 5 周 | 集合、泛型、异常 | 内存版通讯录 |
+| 第 6 周 | 日期、文件、Lambda、Stream | 文件版通讯录 |
+| 第 7 周 | Optional、正则、反射、内存基础 | 重构、测试和总结 |
+
+每周至少留一天只做复习：不看旧代码，重新实现本周项目的核心功能。衡量掌握程度的标准不是“看懂”，而是能独立写出、解释设计选择，并定位常见错误。

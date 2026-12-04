@@ -3,29 +3,49 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Greada的个人主页</title>
-  <style>
-    body {
-      max-width: 640px;
-      margin: 64px auto;
-      padding: 0 24px;
-      font-family: system-ui, sans-serif;
-      line-height: 1.7;
-      background: #f7f8fc;
-      color: #202838;
-    }
-    a { color: #2457b5; }
-  </style>
+  <meta name="description" content="Greada 的个人博客，记录代码项目和学习笔记。">
+  <title>Greada · 个人博客</title>
+  <script src="assets/js/theme.js"></script>
+  <link rel="stylesheet" href="assets/css/site.css">
 </head>
-<body>
-  <main>
-    <h1>你好</h1>
-    <p>我喜欢写代码和做小项目。这里记录我的作品和学习笔记。</p>
+<body id="top">
+  <a class="skip-link" href="#main-content">跳到正文</a>
+  <header class="header">
+    <div class="bar">
+      <a class="brand" href="index.html"><span aria-hidden="true">G</span> Greada</a>
+      <nav aria-label="主导航">
+        <a href="index.html" aria-current="page">主页</a>
+        <a href="about.html">关于</a>
+        <a href="roadmap.html">学习</a>
+        <a href="notes.html">知识库</a>
+        <a href="projects.html">项目</a>
+        <a href="changelog.html">更新日志</a>
+      </nav>
+      <div class="header-actions">
+        <button id="theme-toggle" class="button" type="button" hidden></button>
+        <a class="button" href="https://github.com/greada3000">GitHub ↗</a>
+      </div>
+    </div>
+  </header>
 
-    <h2>我的项目</h2>
-    <p>可以在这里放上你的项目简介和链接。</p>
-
-    <p><a href="https://github.com/greada3000">我的 GitHub</a></p>
+  <main id="main-content" tabindex="-1">
+    <section class="hero" aria-labelledby="welcome">
+      <div class="hero-content">
+        <h1 id="welcome" tabindex="-1">欢迎来到<br><span>Greada</span> 的个人主页</h1>
+        <p>这里记录我做过的项目、走过的学习路线，以及开发中值得留下的笔记。</p>
+        <pre class="hero-code"><code>console.<span>log</span>(<b>'Hello, world!'</b>)</code></pre>
+        <div class="actions">
+          <a class="button secondary" href="https://github.com/greada3000">访问 GitHub ↗</a>
+          <a class="button primary" href="notes.html">开始阅读 →</a>
+        </div>
+      </div>
+      <a class="scroll-link" href="about.html">了解更多 <span aria-hidden="true">↓</span></a>
+    </section>
   </main>
+
+  <footer class="shell footer">
+    <span>© Greada</span>
+    <a href="#top">返回顶部 ↑</a>
+  </footer>
 </body>
 </html>
