@@ -7,10 +7,16 @@ import MarkdownIt from 'markdown-it'
 const root = fileURLToPath(new URL('../', import.meta.url))
 const dist = path.join(root, 'docs/.vitepress/dist')
 const catalog = JSON.parse(await readFile(path.join(root, 'docs/.vitepress/generated/catalog.json'), 'utf8'))
+const merges = JSON.parse(await readFile(path.join(root, 'scripts/document-merges.json'), 'utf8'))
 const parser = new MarkdownIt({ html: false })
 const codeBlocks = text => parser.parse(text, {}).filter(token => ['fence', 'code_block'].includes(token.type)).map(token => token.content)
 const base = process.env.SITE_BASE || '/'
 const errors = []
+const htmlCache = new Map()
+const readHtml = async file => {
+  if (!htmlCache.has(file)) htmlCache.set(file, await readFile(file, 'utf8'))
+  return htmlCache.get(file)
+}
 let checked = 0
 async function walk(dir) {
   const result = []
@@ -40,20 +46,40 @@ for (const doc of catalog) {
   }
   assert.deepEqual(generatedCode, codeBlocks(original.replace(/\r\n/g, '\n')), `分段损坏代码块：${doc.filename}`)
 }
+assert.deepEqual(
+  (await readdir(path.join(dist, 'sources'))).filter(name => name.endsWith('.md')).sort(),
+  catalog.map(doc => doc.filename).sort(),
+  '下载目录残留已删除的原文，或缺少当前原文',
+)
+for (const merge of merges) {
+  assert.ok(!catalog.some(doc => doc.filename === merge.filename), `重复目录项：${merge.filename}`)
+  const target = catalog.find(doc => doc.filename === merge.target)
+  assert.ok(target, `缺少合并目标：${merge.target}`)
+  for (let page = 1; page <= merge.segmentCount; page++) {
+    const html = await readHtml(path.join(dist, 'study', merge.slug, page === 1 ? 'index.html' : `${page}.html`))
+    assert.ok(html.includes('文档已合并') && html.includes(target.link), `旧分段入口失效：${merge.slug}/${page}`)
+  }
+}
 for (const file of await walk(dist)) {
   if (!file.endsWith('.html')) continue
   checked++
-  const html = await readFile(file, 'utf8')
-  for (const match of html.matchAll(/\b(?:href|src)="([^"#]+)"/g)) {
-    const href = match[1].replace(/&amp;/g, '&').split(/[?#]/)[0]
-    if (!href || /^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(href)) continue
+  const html = await readHtml(file)
+  for (const match of html.matchAll(/\b(?:href|src)="([^"]+)"/g)) {
+    const raw = match[1].replace(/&amp;/g, '&')
+    if (/^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(raw)) continue
+    const href = raw.split(/[?#]/)[0]
+    const fragment = raw.includes('#') ? raw.slice(raw.indexOf('#') + 1) : ''
     let target
     try {
       const decoded = decodeURIComponent(href)
       if (decoded.startsWith('/') && !decoded.startsWith(base)) { errors.push(`${path.relative(dist, file)}: 错误部署路径 ${href}`); continue }
-      target = decoded.startsWith('/') ? path.join(dist, decoded.slice(base.length)) : path.resolve(path.dirname(file), decoded)
+      target = !decoded ? file : decoded.startsWith('/') ? path.join(dist, decoded.slice(base.length)) : path.resolve(path.dirname(file), decoded)
       if (!path.extname(target)) target = path.join(target, 'index.html')
       await stat(target)
+      if (fragment && target.endsWith('.html')) {
+        const id = decodeURIComponent(fragment)
+        assert.ok((await readHtml(target)).includes(`id="${id}"`), `标题锚点不存在：${raw}`)
+      }
     } catch { errors.push(`${path.relative(dist, file)}: 链接不存在 ${href}`) }
   }
 }

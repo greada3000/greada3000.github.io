@@ -1,5 +1,7 @@
 # Java MyBatis 详细学习教程
 
+> **2026-12-08 修订**：保留独立 SQL Mapper 专题，补充动态 SQL 的空集合语义、分页、缓存与批处理边界。
+
 > 适合人群：已掌握 Java、SQL、JDBC、Maven、Spring Boot 和事务基础。  
 > 学习目标：理解 MyBatis 工作机制，熟练使用 XML/注解映射、动态 SQL、关联查询、事务、缓存、插件和测试。  
 > 版本基准：MyBatis 3.5+；Spring Boot 4 项目使用 MyBatis Spring Boot Starter 4、Java 17+。Boot 3 项目使用对应 Starter 3。
@@ -1424,3 +1426,47 @@ Service 根据第一页 id 顺序重排结果，保证稳定顺序。
 - [MyBatis Spring Boot Starter](https://mybatis.org/spring-boot-starter/)
 
 版本相关配置以项目实际使用版本的官方文档为准。
+
+---
+
+# 补充：MyBatis 面试追问与安全验证
+
+## MyBatis 深挖 1：空集合为什么可能变成全表操作？
+
+动态 SQL 中，集合为空时如果整个 WHERE 条件被略过，原本“按指定 id 更新”的操作可能退化为无条件 UPDATE。调用者必须先定义空集合语义：查询返回空结果，更新拒绝或明确执行零条，不能默认为忽略过滤条件。
+
+```java
+// Service 边界片段：先定义业务语义，再交给 Mapper。
+if (ids == null || ids.isEmpty()) {
+    throw new IllegalArgumentException("待更新 id 不能为空");
+}
+if (ids.size() > 500) {
+    throw new IllegalArgumentException("单批最多 500 个 id");
+}
+```
+
+数据库层仍可增加防护。测试要验证最终 SQL 与受影响行数，尤其是 ids=null、空列表、重复 id 和混入其他租户 id；只断言 Service 调用了 Mapper 不够。
+
+## MyBatis 深挖 2：#{} 为何不能绑定表名与排序方向？
+
+#{} 对应 JDBC 参数值占位，数据库解析 SQL 结构时标识符和关键字已经确定。表名、列名和 ASC/DESC 不能当普通值绑定。需要动态排序时，把外部枚举映射到代码内固定列名，禁止直接拼接用户提供的 ${sort}。
+
+即使所有值都用了 #{}，也不代表没有越权、无界 LIKE、大分页或复杂查询导致的资源风险。参数绑定解决的是特定注入面，授权和容量仍由业务边界负责。
+
+## MyBatis 深挖 3：一级缓存为何会影响测试结论？
+
+一级缓存的范围与 SqlSession、localCacheScope 等配置有关；Spring 中常与当前事务绑定。同事务中再次读取可能命中旧对象，所以“再查一次看到了结果”不能总是证明数据库最终状态。
+
+二级缓存还涉及 namespace 与提交/关闭时机。跨 Mapper 修改关联表、绕过 MyBatis 写库或多实例部署，都可能使本地缓存陈旧。验证时区分同会话读取、新会话读取与新事务读取，必要时以独立连接检查提交后的事实。
+
+## MyBatis 深挖 4：BATCH 与 foreach 生成多行 INSERT 有何不同？
+
+foreach 多行 INSERT 是一条包含多组值的 SQL；ExecutorType.BATCH 则把多次 JDBC 操作组织为批处理，错误可能在 flushStatements 或提交阶段才显现。批次越大不一定越好，要考虑驱动、数据库包大小、锁、内存与回滚成本。
+
+批量方法的即时返回值不应一概当作每行成功数量，生成主键回填和部分失败行为也要按驱动验证。Mapper 方法返回后不要立即宣告业务已提交，应以事务最终结果为准。
+
+## MyBatis 深挖 5：一对多分页为什么不能简单在 JOIN 后加 LIMIT？
+
+JOIN 后一条主记录可能展开为多行。对展开行 LIMIT 会截断子集合，也可能使一页主对象数量不足。常见方案是先按稳定顺序分页查询主 id，再批量查明细并组装，或使用明确的子查询方案；两次查询的一致性仍需定义。
+
+验收数据应包含无子项、很多子项、同名字段及边界页，检查重复主对象、丢失子对象、N+1 查询数和总数统计。依据：[MyBatis 映射与缓存](https://mybatis.org/mybatis-3/sqlmap-xml.html)。

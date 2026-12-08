@@ -1,5 +1,7 @@
 # Java JVM 详细学习教程
 
+> **2026-12-08 修订**：已补充面试深挖专题，细化原理、适用边界、常见追问与验证练习，并修正部分版本相关示例。建议完成基础章节后阅读文末专题。
+
 > 适合人群：已掌握 Java 核心语法、集合、多线程与基本 Linux 命令。  
 > 学习目标：理解 Java 代码如何被加载、执行和回收，能够用证据诊断内存、GC、线程、CPU 和启动性能问题。  
 > 版本基准：Java 21/25、HotSpot JVM。规范概念与 HotSpot 实现细节会明确区分。  
@@ -2755,7 +2757,7 @@ try (var exec = Executors.newVirtualThreadPerTaskExecutor()) {
 }
 ```
 
-虚拟线程的排查重点是"都卡在哪"（Carrier 线程栈 + 堆栈里的阻塞原因）和 pinning（`-Djdk.tracePinnedThreads=full` 打印在 synchronized 里霸占载体的位置）。传统"线程多=泄漏"的经验在虚拟线程上失效，先看类型再看数量。
+虚拟线程排查要观察虚拟任务本身的阻塞栈、下游容量与载体行为，不能只看平台线程转储。`-Djdk.tracePinnedThreads=full` 适用于 JDK 21～23；JDK 24 起该诊断功能已移除，且 synchronized 不再是原先的主要 pinning 来源。现代 JDK 应结合对应版本 JFR 和线程转储能力分析。线程数量也要连同类型、在途任务和内存成本一起判断。
 
 ---
 
@@ -3147,8 +3149,9 @@ jcmd 需在相同 PID namespace/容器中运行，且权限匹配。生产镜像
 # 姿势1: 直接进目标容器（要求镜像里有 JDK 工具）
 kubectl exec -it order-service -- jcmd 1 GC.heap_info
 
-# 姿势2: jdk.jcmd 模块运行（有 jre 没有工具时，新版 JDK 自带 jcmd 模块路径）
-kubectl exec -it order-service -- java -m jdk.jcmd/jdk.internal.jcmd.tool.Main 1 GC.heap_info
+# 姿势2: 先确认精简运行时是否含诊断模块；没有模块时，不能靠 -m 凭空补齐工具。
+kubectl exec -it order-service -- java --describe-module jdk.jcmd
+# 缺少工具时使用经过验证的同版本诊断镜像或运维流程。
 
 # 姿势3: 调试 sidecar 与目标共享 PID namespace（目标进程在 sidecar 里可见为非 1）
 kubectl debug -it order-service --image=eclipse-temurin:21 --target=order-service -- jcmd <pid> ...
@@ -3224,20 +3227,20 @@ java -XX:SharedArchiveFile=app.jsa -Xlog:class+load=info -jar app.jar 2>&1 \
 
 JDK 25 增强 AOT 类加载、链接和方法 profile 等启动优化。具体命令和支持范围随 JDK 版本变化，应以目标 JDK 官方 VM Guide 为准。
 
-实例：Java 25 的 AOT 缓存（JEP 483/510 系列）。
+实例：JDK 25 的 AOT 缓存两步流程（JEP 514；不是 GraalVM Native Image）。
 
 ```bash
-# 第一次运行生成缓存（执行正常流程，同时落盘类加载/链接结果与方法 profile）
-java -XX:AOTCache=app.aot -jar app.jar
+# 训练运行：覆盖代表性业务路径，并让应用正常退出以完成缓存生成
+java -XX:AOTCacheOutput=app.aot -jar app.jar
 
-# 之后每次运行复用（同一命令）
+# 后续运行消费缓存；AOTCache 不是首次生成缓存的开关
 java -XX:AOTCache=app.aot -jar app.jar
 
 # 验证
--Xlog:aot+class+load    # 显示哪些类走了 AOT 快路径
+java -Xlog:aot=info -XX:AOTCache=app.aot -jar app.jar
 ```
 
-CDS 与 AOT 的分工：CDS 是"类元数据的共享快照"，AOT 缓存更进一步（预链接的方法体、profile），和 JIT 的关系是"先按 profile 编出好代码，峰值仍靠运行时 JIT"。Spring Boot 3.5 + Java 25 已内建对应构建步骤——升级时关注官方文档而不是沿用旧博客命令。
+CDS 可以共享类元数据；JDK 25 AOT 缓存还可预先加载、链接类，并保存方法分析信息辅助后续 JIT。它不等于预先生成所有业务方法的机器码，运行时仍需要 JVM 与 JIT。修改 JDK、依赖、类路径或应用后要重新训练并验证缓存兼容性；Boot 的 Spring AOT 又是另一层 Bean 注册优化。[JEP 514](https://openjdk.org/jeps/514) 与 [JDK 25 VM Guide](https://docs.oracle.com/en/java/javase/25/vm/) 提供对应版本的流程。
 
 ## 122. 启动优化顺序
 
@@ -3250,10 +3253,9 @@ CDS 与 AOT 的分工：CDS 是"类元数据的共享快照"，AOT 缓存更进�
 实例：先分解再动刀。
 
 ```bash
-# 启动分解: 类加载时间
+# 启动分解: JVM 启动阶段日志；以下只是命令，实际日志格式依赖 JDK。
 java -Xlog:startuptime=info -jar app.jar
-# [info][startuptime] Started 'app.jar' in 8.2s
-# [info][startuptime] VM init: 0.8s / App init: 7.4s
+# 该日志不会直接给出 Spring 应用 Bean 初始化的完整分解；应用侧另用启动观测/JFR。
 
 # 类加载计数：谁在启动时狂加载类
 java -Xlog:class+load -jar app.jar 2>&1 | wc -l      # 例如 18,000 个类
@@ -3612,11 +3614,12 @@ jcmd <pid> VM.command_line
 # JVM Args: -Xmx512m -jar app.jar ...      ← 命令行只有这个
 
 jcmd <pid> VM.flags | grep MaxHeapSize
-# size_t MaxHeapSize = 2147483648          ← 实际 2g！命令行后面的被覆盖了
+# MaxHeapSize=536870912                   ← 此例实际约 512 MiB，以目标 JVM 输出为准
 
 # 原因: JVM 启动时打印过一行（通常被日志吞掉）:
 # Picked up JAVA_TOOL_OPTIONS: -Xmx2g
-# 环境变量注入的参数与命令行合并后，靠后者胜出/合并规则因参数而异
+# JAVA_TOOL_OPTIONS 的选项先注入；此处后出现的命令行 -Xmx512m 覆盖 -Xmx2g。
+# 不要把这个结论推广为所有可重复选项都覆盖：有些选项会累加或报冲突。
 ```
 
 `Picked up JAVA_TOOL_OPTIONS` 这行输出是参数侦探小说的第一线索；`_JAVA_OPTIONS` 和 `JDK_JAVA_OPTIONS` 还有不同的优先级顺序。生产事故里"参数没生效/被顶掉"十有八九埋在这三个环境变量。
@@ -4192,6 +4195,119 @@ A 按开销与用途分层回答（成本从低到高）:
 ```
 
 每天两小时建议：30 分钟理解规范与原理，50 分钟运行实验，30 分钟分析日志/JFR/Dump，10 分钟记录结论。掌握 JVM 的标准不是背诵内存区域，而是能说明一个线上现象属于哪类资源、用什么证据验证、采取什么最小改动并衡量效果。
+
+---
+
+# 面试深挖：从 JVM 原理到线上证据
+
+> 2026-12-08 补充。回答时先区分 JVM 规范、HotSpot 实现与具体 JDK/收集器版本。以下排障命令必须在授权环境中执行；目标 JDK、容器权限和诊断开销都应提前验证。
+
+## JVM 深挖 1：运行时数据区、Java 堆和进程内存怎样对应？
+
+**结论**：JVM 规范描述逻辑区域；操作系统观察到的 RSS 是进程驻留物理内存，两者不是同一个口径。Xmx 仅限制 Java 堆的最大规模，不限制整个 Java 进程。
+
+```text
+进程资源需要同时考虑：
+Java 堆 + 元空间/类空间 + 线程栈 + Code Cache
+ + 直接缓冲/映射页 + GC/JIT 自身数据结构 + 本地库等
+```
+
+上图用于列举预算项，不能把各工具报告的 committed、reserved、RSS 和映射大小直接相加；共享页、尚未驻留的页和不同统计口径会造成重复或偏差。保留虚拟地址不等于已经占用同等物理内存。
+
+元空间是 HotSpot 保存类元数据的 native 内存实现，不等于所有方法区内容都不在堆上。Class 镜像、普通 String 对象和静态字段相关对象等仍会涉及堆。不要用「JDK 8 之后静态变量全搬到元空间」解释内存布局。
+
+**追问：堆只用了 500 MiB，1 GiB 容器为什么被杀？** 还可能有线程栈、direct buffer、本地库或映射驻留页。先核对容器实际限制与 cgroup 计数，再按类别取证。Exit 137 只说明收到 SIGKILL 等退出语义，不能单凭它判定 Java 堆 OOM；还要看平台 reason、oom_kill 计数和事件日志。
+
+## JVM 深挖 2：对象在什么时候算“可回收”？
+
+**结论**：可达性分析判断对象是否还能从根集合到达，不是看业务是否还想用，也不是看引用计数是否为零。
+
+两个对象互相引用，只要整个环不再从 GC Roots 可达，就仍然可以被回收。线程栈中的活跃引用、静态可达对象、JNI 引用等可能形成根或根可达路径；实际扫描与优化依赖实现，不应把任何代码中的局部变量都认定为永久保活。
+
+**泄漏例子**：static Map 保存请求结果，从业务角度已经无用，但仍由类及静态引用链到达，GC 无法替业务决定删除。排查要从 dominator、retained size 和到根的引用路径定位持有者，不能只按 shallow size 最大的类下结论。
+
+软引用不是可靠的缓存容量或过期策略；弱引用也不保证对象在某个固定时刻被清理。需要严格释放的文件、连接和 native 资源应使用明确生命周期与 try-with-resources，不能让 Cleaner 或 finalize 承担业务正确性。
+
+**追问：ThreadLocal 的 key 是弱引用，为何仍泄漏？** ThreadLocalMap 的 value 通常仍是强引用。线程长期存活、条目未清理时，value 可能继续保活；正确做法是在 finally 中释放/恢复上下文，而不是等待一次不确定的清扫。
+
+## JVM 深挖 3：类加载器为什么影响类型身份与内存泄漏？
+
+**结论**：运行期类型身份不仅是类的二进制名，还包含定义它的类加载器。同名类由不同定义加载器加载，可能无法互相转换。
+
+双亲委派是常见实现策略，不是 JVM 要求所有自定义加载器一律执行的强制算法。插件系统和容器可能采取不同策略；必须解释隔离目标和共享 API 的加载归属，而不是把打破委派都称作错误。
+
+SPI 场景中线程上下文类加载器提供额外的加载入口，让框架有机会找到应用侧实现。这不代表某个类从此改变了自己的定义加载器。判断问题时应打印类名、getClassLoader 和模块信息。
+
+**泄漏链**：长期存活的线程 → contextClassLoader 或 ThreadLocal → 应用对象 → 应用 ClassLoader。即使应用下线，加载器仍可达，其类元数据也可能无法卸载。元空间持续增长时需看类加载/卸载趋势、重复部署和动态代理生成行为。
+
+**初始化追问**：编译期常量可能被内联，读取它不一定触发声明类初始化；反射、主动使用和初始化失败则各有规则。类加载、链接、初始化不是同一个阶段。依据：[JVMS 加载与链接](https://docs.oracle.com/javase/specs/jvms/se25/html/jvms-5.html)。
+
+## JVM 深挖 4：Young GC、Mixed GC、Full GC 与 STW 如何区分？
+
+**结论**：STW 表示某段工作需要暂停应用线程，不是某一种 GC 名称；并发收集器也有暂停阶段。Young/Mixed/Full 的具体含义应结合收集器日志。
+
+G1 用 Region 组织堆，Mixed collection 通常在回收年轻区域的同时选择部分老年代区域；并不意味着每次都会扫描并回收全部老年代。对象达到某个年龄后晋升也受动态年龄、空间与收集器实现影响，不能把“15 次”当成所有对象的固定生命周期。
+
+ZGC 的重点是降低暂停时间，并不保证任何硬件、堆大小和负载都满足某个固定尾延迟。JDK 21 中的 ZGC 选项与 JDK 25 不可机械混用：JDK 24 已移除非分代 ZGC，现代版本不应继续用旧的非分代切换模板。
+
+**追问：Full GC 多就把堆翻倍？** 先区分存活集过大、分配过快、泄漏、晋升/疏散失败、元数据压力及显式 GC 等原因。扩堆可能延缓频率，也可能增加容器风险和暂停成本，不能替代定位。
+
+**证据链**：GC cause、暂停阶段耗时、回收前后占用、分配速率、存活集、并发阶段 CPU 与容器配额。要比较 P99/P999 业务延迟与日志时间轴，不能只看平均 GC 时间。
+
+## JVM 深挖 5：JIT、逃逸分析与“栈上分配”如何准确回答？
+
+HotSpot 可先解释执行，再按热点信息分层编译；编译器利用类型和分支等运行期 profile 做优化。推测不再成立时可能去优化，再回到较低执行层级或重新编译，这属于正常机制。
+
+逃逸分析能支持锁消除、标量替换等优化。标量替换可能让对象根本不以完整对象形式分配，不能简单总结为「所有不逃逸对象都分配在线程栈上」。是否优化取决于编译成功、代码形态、内联和运行期条件。
+
+**微基准陷阱**：手写循环中创建对象而不使用结果，可能被死代码消除；常量输入可能被折叠；首次运行还混入类加载和编译。应使用 JMH、预热、多个 fork 和真实输入，并观察分配率，避免用一次 currentTimeMillis 差值证明优化。
+
+**追问：JIT 已经很快，为何还需要 AOT？** JIT 的优势建立在运行期信息和预热之上，短生命周期应用可能来不及摊薄这部分成本。JVM AOT 缓存与 Native Image 采取不同权衡，仍需用启动、预热、稳态吞吐和内存共同评价。
+
+## JVM 深挖 6：Safepoint 为什么会影响接口尾延迟？
+
+安全点机制让 JVM 在必要时获得一致的线程/堆状态，以执行某些运行时操作。观察停顿时，应区分到达安全点花费的时间与在安全点执行操作花费的时间；一次长停顿未必全部是 GC 算法本身。
+
+```bash
+# 示例：HotSpot 统一日志；先在目标 JDK 验证支持与日志量。
+java -Xlog:gc*,safepoint:file=jvm.log:time,uptime,level,tags -jar app.jar
+```
+
+如果业务延迟突增却没有相应 GC 暂停，还要看锁竞争、线程调度、CPU throttling、磁盘和下游等待。安全点不是解释所有停顿的万能原因。容器 CPU 配额较小时，并发 GC 与业务线程争用 CPU，也可能拖长回收周期并造成分配压力。
+
+**验证练习**：固定堆配置，在不同 CPU 配额下运行同一分配负载，比较业务延迟、GC 周期和 throttled 时间。一次只改变一个变量，记录测试数据与发行版。
+
+## JVM 深挖 7：CPU 高、线程多、内存涨分别怎样取证？
+
+| 现象 | 优先证据 | 不能直接推出 |
+|---|---|---|
+| CPU 高 | 线程 CPU、采样栈、JFR、容器配额 | RUNNABLE 的线程一定在烧 CPU |
+| Java 堆上涨 | GC 后存活集、对象分配、保留链 | 堆一上涨就是泄漏 |
+| RSS 上涨堆稳定 | direct/mapped、线程数、NMT、native 库 | Xmx 必须加大 |
+| 线程暴涨 | 创建栈、池配置、队列与下游等待 | 线程越多吞吐越高 |
+| 延迟高 CPU 低 | 锁、池等待、I/O、外部依赖 | JVM 没有问题或网络一定有问题 |
+
+```bash
+jcmd <pid> VM.command_line
+jcmd <pid> VM.flags
+jcmd <pid> GC.heap_info
+jcmd <pid> Thread.print -l
+jcmd <pid> JFR.start name=incident settings=profile duration=60s filename=incident.jfr
+```
+
+这些命令是候选工具，不应不分场景连续执行重操作。线程转储多取几次比较持续栈；采样用于识别热点而非证明每一次调用。虚拟线程应另外核对目标 JDK 的线程转储与 JFR 支持，传统平台线程视图不能代表全部虚拟任务。
+
+NMT 需要在启动时启用，再通过 baseline 和 summary.diff 比较；其跟踪范围并不覆盖进程中所有 native 分配与所有 RSS 变化。Heap dump 可能暂停进程并占用大量磁盘，还含业务数据；先保留轻量证据，再评估是否执行。
+
+## JVM 深挖 8：OOM 应按哪种资源分类处理？
+
+Java heap space：检查 GC 后存活集与分配速率，再区分容量不足、缓存无界和引用泄漏。Metaspace：检查类数量、重复类加载器及动态类生成。Direct buffer memory：检查直接缓冲容量、生命周期与使用者。Unable to create native thread：检查线程数、栈大小、内存和系统/容器 pid 限制。
+
+StackOverflowError 通常是调用深度问题，不能简单增加 Xmx 解决。容器 OOM Kill 可能来不及生成 JVM OOM 日志或 heap dump；没有 dump 不代表没有内存压力。
+
+**追问：把 Xms=Xmx 就不会 OOM？** 不会。它固定部分堆扩缩行为，并不限制所有 native 资源，也不会消除对象保留和业务容量问题。容器预算应为堆外、线程和突发留空间，以实际观测校准，而不是复制固定百分比。
+
+**练习产出**：每类故障写一份报告，包含触发条件、证据、被排除假设、最小修复、代价及回归指标。面试中能解释“为什么没选另一个方案”，比背一串 JVM 参数更有价值。
 
 ---
 

@@ -1,5 +1,7 @@
 # Java NIO 详细学习教程
 
+> **2026-12-08 修订**：已补充面试深挖专题，细化原理、适用边界、常见追问与验证练习，并修正部分版本相关示例。建议完成基础章节后阅读文末专题。
+
 > 适用读者：已经掌握 Java 语法、异常、集合、I/O 基础与多线程，希望系统学习文件 I/O、非阻塞网络和高性能服务端开发的学习者。
 >
 > 建议环境：JDK 17 或更高版本。本文以现代 Java API 为准，核心知识同样适用于较早版本。
@@ -3428,18 +3430,26 @@ public class FuzzClient {
             // ③ 读回显: 逐帧解码
             ByteBuffer in = ByteBuffer.allocate(4096);
             int expected = -1;
-            ch.read(in); in.flip();
-            for (int i = 0; i < messages.length && in.hasRemaining(); ) {
-                if (expected < 0) {
-                    if (in.remaining() < 4) break;
-                    expected = in.getInt();
+            int received = 0;
+            while (received < messages.length) {
+                if (ch.read(in) == -1) throw new java.io.EOFException("回包未收齐");
+                in.flip();
+                while (true) {
+                    if (expected < 0) {
+                        if (in.remaining() < Integer.BYTES) break;
+                        expected = in.getInt();
+                        // 此客户端只测试短消息，明确拒绝超出自身缓冲能力的回包。
+                        if (expected < 0 || expected > in.capacity() - Integer.BYTES)
+                            throw new java.io.IOException("非法帧长: " + expected);
+                    }
+                    if (in.remaining() < expected) break;
+                    byte[] body = new byte[expected];
+                    in.get(body);
+                    expected = -1;
+                    System.out.println("回显: " + new String(body, StandardCharsets.UTF_8));
+                    received++;
                 }
-                if (in.remaining() < expected) break;
-                byte[] body = new byte[expected];
-                in.get(body);
-                expected = -1;
-                System.out.println("回显: " + new String(body, StandardCharsets.UTF_8));
-                i++;
+                in.compact(); // 不完整帧保留，下一轮继续读，不能只 read 一次。
             }
         }
     }
@@ -5648,6 +5658,134 @@ CPU 100%: OP_WRITE 空转 / 忘 remove / 异常 Key 重放 / 业务死循环（1
 - [Path API](https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/nio/file/Path.html)
 - [AsynchronousSocketChannel API](https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/nio/channels/AsynchronousSocketChannel.html)
 - [SSLEngine API](https://docs.oracle.com/en/java/javase/25/docs/api/java.base/javax/net/ssl/SSLEngine.html)
+
+---
+
+# 面试深挖：状态机、背压与故障证据
+
+> 2026-12-08 补充。这里把第 22 章的简答展开为完整推理，并给出可验证的边界。网络示例默认 TCP，不把“一次 write”当成一个应用消息。
+
+## NIO 深挖 1：NIO、非阻塞、异步是同一个概念吗？
+
+**结论**：NIO 是一组 API，非阻塞是一种调用行为，异步是一种完成通知模型，三者不能画等号。
+
+普通 FileChannel 没有 configureBlocking(false)，也不能注册到 Selector；文件读写仍可能阻塞调用线程。SocketChannel 可以选择阻塞或非阻塞模式。AsynchronousSocketChannel 则以 Future 或 CompletionHandler 报告完成，底层具体实现和使用的线程仍依赖平台与提供者。
+
+Selector 通知的是操作的就绪状态，不是业务数据已经完整，也不是数据已经由内核搬进你的 ByteBuffer。收到可读事件后仍需调用 read，处理 0、正数和 -1，维护应用协议状态。
+
+**追问：epoll 为什么就一定比阻塞 I/O 快？** 不能保证。优势通常来自以较少线程管理大量连接，避免每个空闲连接占一个平台线程；实际性能还取决于活跃比例、每连接数据量、业务成本与实现。高负载下事件循环中一个慢数据库调用就可能拖慢全部连接。
+
+**选择题**：大量连接且需精细背压，可选成熟事件驱动框架；业务主要是阻塞调用且生态支持，虚拟线程能降低代码复杂度。仍要比较真实吞吐、尾延迟与运维成本。
+
+## NIO 深挖 2：flip、clear、compact 的区别能算出来吗？
+
+假设容量 8 的缓冲写入 6 字节，再消费 4 字节：
+
+| 时刻 | position | limit | 含义 |
+|---|---|---|---|
+| 分配后 | 0 | 8 | 可写 8 字节 |
+| 写 6 字节后 | 6 | 8 | 写入位置在尾部 |
+| flip 后 | 0 | 6 | 只允许读刚写入的内容 |
+| 读 4 字节后 | 4 | 6 | 还有 2 字节未消费 |
+| compact 后 | 2 | 8 | 未消费字节移到开头，可继续追加 |
+
+clear 则设置 position=0、limit=capacity，不搬移或擦除内容，也不保留未消费数据的逻辑范围。半包后调用 clear，会让下一次写入覆盖尚未处理的字节。
+
+```java
+import java.nio.ByteBuffer;
+
+public class BufferStateProbe {
+    public static void main(String[] args) {
+        ByteBuffer b = ByteBuffer.allocate(8);
+        b.put(new byte[]{10, 11, 12, 13, 14, 15});
+        b.flip();
+        b.position(4);
+        b.compact();
+        if (b.position() != 2 || b.limit() != 8 || b.get(0) != 14)
+            throw new AssertionError("compact 状态错误");
+        System.out.println("position=2, limit=8, unread=14,15");
+    }
+}
+```
+
+**追问：slice 后就线程安全了吗？** 没有。视图有独立的 position/limit，却与原缓冲共享存储。原缓冲被复用或 compact 后，视图可能看到变化。字节序也应按协议显式设置，不能假定所有新视图都继承原缓冲的 order。跨线程交接要复制数据，或转移明确的独占所有权。[ByteBuffer API](https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/nio/ByteBuffer.html)。
+
+## NIO 深挖 3：TCP 粘包、半包应该怎样解释？
+
+**结论**：TCP 提供有序字节流，不保留应用层消息边界。多次 write 的数据可以被一次 read 读到，一次 write 也可能需要多次 read。
+
+长度前缀协议的解析状态至少包含：头是否完整、期望正文长度、已经缓存的数据和最大允许长度。读取长度后先校验，再分配；如果用 `header + length` 算总长，应防止整数溢出，或改为分别比较 remaining 与 length。
+
+```text
+还不够一个头 → 保留数据等待下次读取
+头完整但长度非法 → 关闭连接并记录原因
+头合法但正文不足 → 保留期望长度和未消费字节
+正文完整 → 交付一帧 → 继续尝试下一帧
+```
+
+零长度帧是否允许、长度是否包含头、字节序、版本和压缩后的尺寸上限都要写进协议。先分配再检查长度，会给攻击者制造大内存申请的机会。
+
+UTF-8 也有自己的分段问题：一次网络读取可能只拿到一个汉字的部分字节。不要对每个 read 的碎片分别 new String 再拼接；可以先按帧收齐再解码，或用保留状态的 CharsetDecoder 处理连续流。
+
+**验证矩阵**：把每条消息分别在头部每个位置、正文每个位置切开；把多个完整帧和最后一个半帧混合；加入空帧、负长度、超长帧和 EOF。固定 Random 种子便于重现，但随机测试不能替代这些确定的边界用例。
+
+## NIO 深挖 4：为什么 OP_WRITE 会让 CPU 空转？
+
+大多数空闲连接的发送缓冲都有空间，因此“可写”往往长期成立。如果没有待发数据仍订阅 OP_WRITE，select 就会不断返回，应用反复处理没有实际工作的事件。
+
+正确策略是维护每连接输出队列：有待发数据时尝试写；部分写保留 ByteBuffer.position，不能 rewind 后从头重发；遇到 write=0 不忙等，等待后续可写事件；队列清空就取消 OP_WRITE。
+
+**read=0 与 read=-1**：0 表示这次没有读到数据，不是断开；-1 表示输入方向 EOF。EOF 后是否立即关闭整个连接，要根据协议决定。前文 Echo 教学服务端选择立即关闭，会丢弃尚未发送的输出；如果支持客户端半关闭，需记录 inputClosed、停止 OP_READ，在输出排空后再关闭。
+
+**追问：selectedKeys.remove 就是关闭连接吗？** 不是。它仅表示这一批就绪事件已处理；key.cancel 取消注册，channel.close 才关闭通道资源。三者应分别使用。
+
+## NIO 深挖 5：跨线程 wakeup 为什么要配任务队列？
+
+**结论**：wakeup 只让选择操作及时返回，不携带业务结果，也不是每调用一次就产生一个可计数事件。多个唤醒可能合并。
+
+常见设计是让事件循环独占连接状态，业务线程只向线程安全队列发布不可变命令，随后唤醒 Selector：
+
+```java
+// 片段：commands 为 ConcurrentLinkedQueue<Runnable>，仅事件循环执行命令。
+commands.add(() -> enqueueResponse(connectionId, encodedResponse));
+selector.wakeup(); // 先发布命令，再唤醒
+```
+
+事件循环每轮排空或按预算消费命令，再处理就绪事件；也要确保 select 返回后会及时消费新命令。不能让业务线程直接修改同一个 ArrayDeque、复用中的 ByteBuffer 或连接状态，再指望 wakeup 提供完整同步协议。
+
+**关闭竞争**：业务处理结束时连接可能已关闭，甚至同一个标识已被新连接复用。命令应校验连接身份或 generation；失效时丢弃结果并释放缓冲，避免把旧响应发给新连接。
+
+**公平性**：每轮 accept、read、write、命令处理都有预算，避免一个热点连接或无限任务队列使其他连接长期饥饿。预算是应用层调度，不等于操作系统自动替你保证公平。
+
+## NIO 深挖 6：背压是关掉 OP_READ 就结束了吗？
+
+不是。暂停 OP_READ 可以暂时减少用户态继续读入，最终可能通过 TCP 接收窗口影响发送方；在此之前，内核缓冲、已提交业务任务和待发结果仍占资源。
+
+完整容量控制至少包含连接上限、输入帧上限、每连接输出字节上限、全局待发字节上限、业务队列容量、超时与过载策略。单连接限制 4 MiB，而连接数有十万，仍可能造成不可接受的总体内存需求。
+
+高低水位用于避免频繁开关：超过高水位暂停接收或拒绝新工作，降到低水位才恢复。还要保证恢复动作在事件循环执行，否则可能永远停读。
+
+**追问：队列满就 CallerRunsPolicy？** 若调用者是事件循环，CallerRuns 会把慢业务放回事件循环，拖住所有连接。应设计显式拒绝、限流、降级或关闭策略，并记录拒绝原因。不能把线程池默认策略当成网络协议的过载语义。
+
+## NIO 深挖 7：直接内存、mmap、transferTo 分别省在哪里？
+
+直接缓冲可能减少 JVM 为原生 I/O 准备临时缓冲的复制，但申请和释放通常更贵，也不代表绕过内核。mmap 把文件映射为虚拟地址，读取时仍可能发生缺页和磁盘访问，不是把整个文件无成本地装进物理内存。
+
+transferTo 可能使用平台的文件到套接字优化路径，但允许部分传输与返回 0。应累计偏移并保留剩余长度；非阻塞目标暂不可写时等事件，避免在 while 中原地空转。需要加密、压缩或转换内容时，不能假设原始文件零拷贝路径仍成立。
+
+**内存追问**：MaxDirectMemorySize 不能作为所有 native 内存和 mmap 的统一上限。排障需区分直接缓冲、映射区、线程栈、元空间与本地库，并结合 BufferPool 指标、NMT、RSS 和映射信息；仅看 Java 堆不足以判断泄漏。
+
+传统 MappedByteBuffer 的释放时机不能简单等同于 FileChannel.close。JDK 22+ 的 FFM 映射 API 可结合 Arena 明确生命周期，但关闭前必须保证所有使用者结束；不能把内部 Unsafe cleaner 当成跨版本稳定 API。
+
+## NIO 深挖 8：TLS 与 AIO 最容易漏掉哪种状态？
+
+SSLEngine 不负责网络读写，只处理加解密和握手状态。实现要同时维护网络密文缓冲、应用明文缓冲、握手状态与部分 I/O。BUFFER_UNDERFLOW 通常要保留残余密文继续读；BUFFER_OVERFLOW 需要检查输出空间与会话建议大小，不能直接 clear 丢弃数据。
+
+NEED_TASK 需要执行委派任务，再继续推进握手；不能在事件循环中无预算地运行昂贵任务。NEED_WRAP 与 NEED_UNWRAP 可能交替出现，即使业务暂时无待发送数据，也可能需要生成握手记录。握手超时、关闭通知和证书验证也是状态机的一部分。
+
+AIO 的关键是缓冲所有权：提交 read/write 后直到完成回调前，不得修改或复用同一个缓冲；同一方向重复提交还可能得到 ReadPendingException/WritePendingException。完成一次也不表示整帧或整个输出已完成。
+
+**验证练习**：慢读客户端、握手中断、证书不匹配、对端不发送完整帧、连接关闭时业务仍在执行。观察缓冲是否释放、队列是否回落、CPU 是否空转和关闭是否在预算内完成。
 
 ---
 

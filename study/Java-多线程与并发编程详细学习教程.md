@@ -1,5 +1,7 @@
 # Java 多线程与并发编程详细学习教程
 
+> **2026-12-08 修订**：已补充面试深挖专题，细化原理、适用边界、常见追问与验证练习，并修正部分版本相关示例。建议完成基础章节后阅读文末专题。
+
 > 适合人群：已经掌握 Java 语法、集合、异常、Lambda 和 JVM 基础。  
 > 学习目标：理解 Java 内存模型与线程协作机制，能够设计、测试、诊断和优化可靠的并发程序。  
 > 基准：稳定内容以 Java 21/25 可用 API 为主；JDK 25 的结构化并发仍为预览功能，会单独标记。  
@@ -3043,12 +3045,12 @@ pool = new ThreadPoolExecutor(2, 2, 0, MS, new LinkedBlockingQueue<>());
 // 突发 100 万任务: 全部入队 → 内存涨几个 GB / 延迟"99 分钟后才会执行"
 // 日志表现: 线程只有 2 个悠闲, 队列 length 无限涨
 
-// ② 有界 500: 提交第 503 个任务时拒绝(第 501 个扩到 max? core=max=2 → 队满即拒)
+// ② 有界 500: 若没有任何任务结束，最多接纳 504 个，第 505 个被拒绝。
 pool = new ThreadPoolExecutor(2, 4, 30, SECONDS, new ArrayBlockingQueue<>(500));
 // 行为: 2 线程 + 500 排队 + 2 弹性 = 504 并存, 之后按拒绝策略处理 — 行为可预期
 
 // ③ SynchronousQueue(0 容量): 有闲置线程就交接, 否则立即建线程/拒绝
-pool = new ThreadPoolExecutor(2, Integer.MAX_VALUE, 60, SECONDS, new SynchronousQueue<>());
+pool = new ThreadPoolExecutor(0, Integer.MAX_VALUE, 60, SECONDS, new SynchronousQueue<>());
 // 这就是 newCachedThreadPool 的配方: 弹性极大, 但 max=Integer.MAX_VALUE → 线程数可能失控
 ```
 
@@ -4510,10 +4512,10 @@ public class VirtualAggregation {
 ExecutorService limited = Executors.newFixedThreadPool(20);   // 这只是个平台线程池!
 // 或自造"虚拟线程池"— 语义错位: 线程数 ≠ 资源并发数(一个任务可能占多个连接, 或零个)
 
-// ✓ 正解: 线程无限, 资源有限 — Semaphore 卡在资源门口(第 58 节)
+// 示例：Semaphore 限制下游并发；实际系统还必须限制入口接纳数量与等待时间。
 Semaphore dbPermits = new Semaphore(20);          // 与 DB 连接池对齐
 try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-    for (int i = 0; i < 10_000; i++) {            // 1 万个并发任务随便开
+    for (int i = 0; i < 10_000; i++) {            // 固定规模实验，不是生产无限接纳策略
         executor.submit(() -> {
             dbPermits.acquire();
             try (var conn = dataSource.getConnection()) {
@@ -4523,14 +4525,14 @@ try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
             }
         });
     }
-}   // 1 万虚拟线程, 但 DB 同时只被 20 个使用 — 等待发生在"虚拟线程挂起", 零载体占用
+}   // DB 同时最多 20 个使用者；等待许可通常可卸载载体，仍占任务对象与内存。
 ```
 
 心智模型转换：平台线程时代"线程=贵重资源，池化线程就是限流"；虚拟线程时代"线程=便宜载体，限流要对着真正的稀缺资源（连接/许可/下游 QPS）去"。
 
 ## 106. Pinning
 
-某些阻塞操作期间虚拟线程可能固定载体线程，例如在 `synchronized` 区域内执行长阻塞 I/O（具体行为随 JDK 改进）。避免在持锁临界区执行长 I/O，并使用 JFR/诊断工具测量。
+某些阻塞操作期间虚拟线程可能固定载体线程。JDK 21～23 的 synchronized 相关阻塞是主要来源之一；JDK 24 的 JEP 491 已解决监视器相关的主要 pinning 问题，native/foreign 调用等仍需按版本观察。持锁执行长 I/O 也会扩大锁竞争，应使用 JFR 结合目标版本诊断。
 
 实例：版本差异与检测方法（重要：JDK 24 起行为已变）。
 
@@ -4551,7 +4553,7 @@ JDK 21 上的检测（JFR 事件）：
 jcmd <pid> JFR.start settings=profile duration=60s filename=pin.jfr
 # JMC 中查看 jdk.VirtualThreadPinned: 哪些栈在钉住、钉了多久
 
-# JDK 21 还有诊断属性(打印到 stderr, JDK 24 后随 pinning 缓解而意义减弱):
+# JDK 21～23 的诊断属性；JDK 24 起已移除其功能，不应继续依赖它检测 pinning：
 java -Djdk.tracePinnedThreads=full App
 ```
 
@@ -4807,7 +4809,7 @@ public class StructuredDemo {
                 return java.util.List.of("o1", "o2");
             });
 
-            scope.join();                                        // 等全部结束(含被取消的收尾)
+            scope.join();                                        // 全成功或策略产生失败结果；close 才保证子线程全部结束
             return new View(user.get(), orders.get());           // 全成功时拿值
         }   // try-with-resources: 离开作用域保证所有子任务已结束 — 不存在孤儿
     }
@@ -4856,8 +4858,8 @@ static View load(long id) throws InterruptedException {
 StructuredTaskScope.open(StructuredTaskScope.Joiner.allSuccessfulOrThrow());
 // 任一成功即返回(竞速):
 StructuredTaskScope.open(StructuredTaskScope.Joiner.anySuccessfulResultOrThrow());
-// 等全部结束但按成功者收集:
-StructuredTaskScope.open(StructuredTaskScope.Joiner.allUntil(Predicate));
+// allUntil 需要真实的 Predicate 参数，不可把类型名 Predicate 当成变量直接传入。
+// 定制收集策略还需明确：哪些子任务状态可以读取，以及何时触发取消。
 ```
 
 核心承诺不变：**无论哪种策略, 离开 try 块时没有任何子任务还活着**——取消+回收是结构保证，不是程序员自觉。
@@ -4866,11 +4868,13 @@ StructuredTaskScope.open(StructuredTaskScope.Joiner.allUntil(Predicate));
 
 Scope 可配置超时，超时会取消并中断未完成任务。子任务仍必须正确响应中断，下游 I/O 也要有超时。
 
-实例：总 deadline 的官方写法（joinUntil）。
+实例：JDK 25 第五轮预览使用作用域配置超时；旧版 joinUntil 不适用于此 API。
 
 ```java
 static View load(long id) throws InterruptedException {
-    try (var scope = StructuredTaskScope.open()) {
+    try (var scope = StructuredTaskScope.open(
+            StructuredTaskScope.Joiner.<Object>awaitAllSuccessfulOrThrow(),
+            config -> config.withTimeout(Duration.ofSeconds(1)))) {
         Subtask<String> user = scope.fork(() -> {
             Thread.sleep(5000);                       // 下游实际会挂 5 秒
             return "alice";
@@ -4878,17 +4882,18 @@ static View load(long id) throws InterruptedException {
         Subtask<java.util.List<String>> orders = scope.fork(() ->
                 java.util.List.of("o1", "o2"));
 
-        scope.joinUntil(java.time.Instant.now().plus(Duration.ofSeconds(1)));
+        scope.join();
         // 1 秒总预算: 到点抛 TimeoutException(未检查) → user 子任务被中断
         // sleep 响应中断 → 立刻退出(而非再挂 4 秒)
         return new View(user.get(), orders.get());
     }
 }
 // 前提(与第 83/95 节同理): 子任务代码必须响应中断 —
-// 虚拟线程里 sleep/wait/阻塞 IO 天然响应; 忽略中断的纯循环照样关不掉
+// sleep/wait 会响应中断；I/O 的取消能力依赖具体 API，仍要设置连接与读取超时。
+// 忽略中断的纯循环或不可中断的调用，会使 close 等待超过超时预算。
 ```
 
-`joinUntil` 是"总预算"语义：从进入那一刻起算一个 deadline，比"每个 get 各自超时"更符合请求处理的 SLA 直觉（用户只给服务 1 秒, 不是给每个下游各 1 秒）。
+JDK 25 的 `withTimeout` 从作用域打开时开始计时，覆盖 fork 和等待阶段。超时使作用域取消，`join()` 抛 `StructuredTaskScope.TimeoutException`；随后 `close()` 仍等待子任务退出，因此这不是强制终止任务的硬期限。API 依据：[JDK 25 StructuredTaskScope](https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/concurrent/StructuredTaskScope.html)。
 
 ## 116. 何时使用预览功能
 
@@ -5076,7 +5081,7 @@ try (var scope = StructuredTaskScope.open()) {
 }
 ```
 
-三者共同的两条底线（模式要求，实现方式随便选）：**部分失败语义**（B 失败要不要 A/C 的结果？）和**总 deadline**（orTimeout / get(timeout) / joinUntil）。没有这两条答案的 fan-out 代码评审不通过。
+三者共同的两条底线：**部分失败语义**（B 失败要不要 A/C 的结果？）和**总 deadline**（Future 等待超时、下游请求超时、JDK 25 作用域 withTimeout）。还要分别验证超时后是否停止实际工作，不能把结果超时等同于取消执行。
 
 ## 121. Actor/单写者
 
@@ -6662,6 +6667,161 @@ class AcceptanceTest {
 ```
 
 每天两小时建议：30 分钟理解内存语义，60 分钟编码实验，20 分钟做并发测试/线程转储，10 分钟记录结果。掌握并发的标准不是会启动线程，而是能证明状态为何安全、系统过载时怎样退化、任务如何取消，以及故障发生时如何获得证据。
+
+---
+
+# 面试深挖：正确性、容量与取消语义
+
+> 2026-12-08 补充。普通示例以 JDK 21 可用 API 为基础；ScopedValue 和新的 StructuredTaskScope 需按正文的 JDK 25 版本要求使用，其中结构化并发仍为预览 API。
+
+## 并发深挖 1：可见性、原子性、有序性怎样分别证明？
+
+**结论**：volatile 不能把复合操作变成原子操作。`count++` 包含读、计算、写，即使 count 是 volatile，两个线程仍可能读到相同旧值并覆盖对方结果。
+
+happens-before 是规范中的可见性与排序保证，不是让两个事件在物理时钟上同时发生。常见关系包括同线程程序顺序、同一监视器的 unlock 到后续 lock、volatile 写到后续相应读、Thread.start 与被启动线程的动作，以及线程终止到成功 join 等；还可通过传递性组合。
+
+```java
+// 单次发布示例：先写数据，后发布 volatile 标志。
+final class OneShotPublication {
+    private int value;
+    private volatile boolean ready;
+
+    void publish() {
+        value = 42;
+        ready = true;
+    }
+
+    int readIfReady() {
+        return ready ? value : -1;
+    }
+}
+```
+
+此例只讨论一次发布。不能把 ready 反复切换后就当成完整队列协议；多次更新和多个字段的一致快照需要更明确的同步方案。为多个字段分别加 volatile，也不保证读者看到来自同一次更新的组合。
+
+**追问：final 引用安全吗？** final 的初始化安全语义有正确构造等前提；构造期间让 this 逃逸会破坏推理。final 也不冻结引用对象之后的所有修改。
+
+**验证**：JMM 正确性来自规范和同步关系；跑一百万次没复现错误不能当作证明。需要时用 jcstress 探索允许的结果，而不是以 Thread.sleep 充当内存屏障。[JLS 内存模型](https://docs.oracle.com/javase/specs/jls/se25/html/jls-17.html#jls-17.4)。
+
+## 并发深挖 2：synchronized、ReentrantLock 和 AQS 应怎样比较？
+
+两种锁都可提供互斥与可见性。synchronized 由语法与 JVM 管理释放；ReentrantLock 提供可中断获取、定时尝试、多个 Condition 和可选公平策略，但必须在成功获取后用 finally 解锁。
+
+AQS 为同步器提供状态管理、排队和挂起/唤醒等基础机制，具体子类定义 state 含义以及获取/释放规则。不要把某个 JDK 8 源码字段布局背成所有现代 JDK 的永久实现，也不要把 AQS 队列说成操作系统的同一个等待队列。
+
+**公平追问**：公平锁不保证线程调度绝对公平，也不保证吞吐更高。ReentrantLock 的无参 tryLock 可以插队，即使锁配置为公平；不能只看到构造参数 true 就断言所有入口严格 FIFO。
+
+**等待追问**：Object.wait 必须在持有对应监视器时使用，并以 while 检查条件，防止虚假唤醒及被其他消费者抢先改变条件。wait 释放的是该对象的监视器，不会释放线程持有的其他锁。Condition.await 同样需要围绕条件谓词组织代码。
+
+**StampedLock 追问**：乐观读先复制需要的数据，再 validate，失败则持有读锁重读。校验不会让已经发生的不安全对象遍历自动恢复正确；被读结构可能在校验前就抛异常，因此要检查数据结构能否支持这种读取方式。
+
+## 并发深挖 3：CAS 无锁就一定更快吗？
+
+CAS 通过比较并更新实现原子状态转换；不阻塞获取监视器，不等于没有重试成本、没有饥饿或总能在固定时间完成。竞争激烈时重试会消耗 CPU，锁的排队策略反而可能更合适。
+
+ABA 指某个值从 A 变 B 又变 A，比较数值仍相等，却可能遗漏中间状态变化。带版本戳的引用可以帮助检测，但必须让参与更新的各方遵守同一版本协议，并评估版本回绕和对象生命周期；不能只在一个调用点加版本号。
+
+**计数追问**：AtomicLong 适合要求线性化的单计数更新；LongAdder 分散争用，适合高并发统计。但 sum 不是并发更新中的原子快照，不能直接用作精确限额的“检查后扣减”。涉及库存、余额等不变量时应设计一个整体原子决策。
+
+**复合状态**：要同时保证余额与版本一致，可使用一个不可变状态对象配合 AtomicReference 的 CAS；更新函数可能重试，所以其中不能放扣费、发消息等不可重复副作用。
+
+## 并发深挖 4：ConcurrentHashMap 的安全范围有多大？
+
+**结论**：线程安全集合保证其 API 所声明的单次操作语义，不自动保证跨多步业务流程。
+
+```java
+// 竞态：containsKey 和 put 之间可能有其他线程插入。
+if (!cache.containsKey(key)) cache.put(key, load(key));
+
+// 按键协调的原子计算，但映射函数应短小，不能无预算地阻塞远程 I/O。
+cache.computeIfAbsent(key, this::loadLocalMetadata);
+```
+
+computeIfAbsent 不能概括为「一个 key 在进程生命周期中只算一次」。返回 null 不建立映射、异常会中止计算、条目之后可能被删除，后续调用仍可重新计算。递归修改同一映射也可能违反 API 要求。
+
+**缓存击穿追问**：远程加载可采用每 key 共享 Future 等 single-flight 方案，但要规定失败条目何时删除、超时是否影响其他等待者、容量是否受限。若把失败 Future 永久缓存，短暂下游异常可能变成永久故障。
+
+遍历通常不提供全表的瞬时一致快照。size、isEmpty 等观察结果在并发修改中也不适合作为下一步业务动作的同步门槛。[ConcurrentHashMap API](https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/concurrent/ConcurrentHashMap.html)。
+
+## 并发深挖 5：线程池的接收过程与拒绝边界怎么计算？
+
+ThreadPoolExecutor 的常见路径是：运行线程数小于 core 时尝试建线程；否则尝试入队；队列满才尝试增加到 maximum；再失败则拒绝。实际过程中还有运行状态重查与线程创建失败处理，不是简单的几条无条件 if。
+
+如果 core=2、max=4、queue=500，且所有任务都被人为阻塞、没有完成、线程能正常创建，那么最多有 4 个执行中和 500 个排队，第 505 个提交触发拒绝。真实线上有并发完成，不能只按提交序号预测。
+
+无界队列会使 maximumPoolSize 通常难以发挥扩容作用，反而积累排队延迟和内存。固定池的线程也通常按需创建，并不是创建 Executor 对象后所有核心线程已经启动。
+
+| 策略 | 风险 |
+|---|---|
+| AbortPolicy | 调用者必须处理 RejectedExecutionException |
+| CallerRunsPolicy | 把工作转给提交者；可能阻塞事件循环；关闭后可能丢弃 |
+| DiscardPolicy | 静默丢弃；submit 返回的 Future 可能一直不完成 |
+| DiscardOldestPolicy | 旧任务被移除；其等待者和业务顺序需要额外处理 |
+
+**容量追问**：Little 定律 L=λW 是稳定系统的平均关系，可帮助估计在途量；不能直接拿平均延迟推出 P99 队列长度。队列预算要结合允许的等待时间、到达突发、服务时间分布和下游并发上限，通过压测校准。
+
+定时任务也要明确失败语义：周期任务未处理的异常可能抑制之后的执行。不要只观察启动时执行成功一次。
+
+## 并发深挖 6：Future.cancel、orTimeout 和中断到底停止了什么？
+
+`Future.get(timeout)` 只限制调用者等待时间，不自动取消任务。FutureTask 的 cancel(true) 会尝试中断正在运行的线程，但 Java 中断是协作机制，不是安全的强制终止。
+
+CompletableFuture 的 cancel 通常只是使结果进入取消状态，不承诺中断底层 supplier。orTimeout 让同一个 future 超时异常完成，也不保证停止 HTTP、JDBC 或 CPU 工作；共享 future 上直接调用可能影响其他订阅者。[CompletableFuture API](https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/concurrent/CompletableFuture.html)。
+
+```text
+需要分别设计：
+调用者等待期限 → 结果的完成状态 → 底层任务的取消句柄
+ → 下游 I/O 超时 → 资源释放与迟到结果处理
+```
+
+**中断处理**：能继续向上传播 InterruptedException 时优先传播；必须转成其他结果时，通常应恢复中断标记并尽快退出当前任务。不要 catch 后继续无限循环，也不要拿 Thread.stop 强行终止并破坏共享状态。
+
+allOf 等待全部完成，不会因为一个失败就自动取消其他任务。thenApply 等非 Async 阶段可能在完成前驱的线程执行；把昂贵工作放在这里可能拖住 I/O 回调线程。明确执行器、失败传播、降级条件与总 deadline，比仅写一条链更重要。
+
+## 并发深挖 7：虚拟线程为什么不能替代限流？
+
+虚拟线程适合大量等待型任务，以较低线程管理成本表达并发；CPU 密集计算不会凭空获得更多核心。虚拟线程仍占用栈片段、任务对象和上下文，创建无限数量的请求也会耗尽内存或下游资源。
+
+数据库连接池、HTTP 连接与远程配额仍然有限。Semaphore 可以限制进入某段下游工作的并发，但若先接受无限请求，再让所有虚拟线程等待信号量，系统的总在途量仍无界。需要在入口限制接纳数量和等待时间，并对过载快速响应。
+
+**版本追问**：JDK 21～23 中，虚拟线程在某些 synchronized 场景中阻塞会 pin 住载体；JDK 24 的 JEP 491 改善了监视器相关 pinning，不能继续用旧结论要求所有 synchronized 都换成 ReentrantLock。涉及 native/foreign 调用等场景仍需按版本验证。[JEP 491](https://openjdk.org/jeps/491)。
+
+**ThreadLocal 追问**：每个虚拟线程也可以有 ThreadLocal，但百万任务下的大对象上下文仍然昂贵。ScopedValue 适合有结构的不可变上下文绑定，不是共享可变全局变量，也不是数据库事务跨线程传播器。
+
+## 并发深挖 8：结构化并发解决什么，又没有保证什么？
+
+结构化并发把子任务生命周期绑定到作用域，便于统一失败、取消与收尾。JDK 25 的 API 为 open/fork/join/close，超时通过 Configuration.withTimeout 配置，不能照搬早期 ShutdownOnFailure 或 joinUntil 示例。
+
+关键区分：join 根据 Joiner 策略给出结果或失败；close 保证子任务线程结束后才离开作用域。失败或超时会请求取消，但不响应中断的子任务可以拖延 close。因此“总预算 1 秒”并不保证所有第三方调用在 1 秒时被强杀。
+
+预览功能还要求编译与运行使用匹配版本的 --enable-preview。JDK 21 与 JDK 25 的预览 API 不具有可直接混编的承诺。公共库若暴露 preview 类型，会把升级成本扩散给所有调用者。
+
+**追问：和 CompletableFuture 有何差别？** Future 链更适合表达阶段依赖与结果组合；结构化作用域强调父子任务的生命周期。无论用哪种 API，仍要定义部分成功、并发上限、超时、幂等与资源释放。
+
+## 并发深挖 9：死锁、饥饿和线程池耗尽如何区分？
+
+监视器死锁是持锁等待形成环；线程池饥饿可以发生在完全没有互斥锁的程序中，例如单线程池任务提交子任务后 get，而子任务只能排在自己后面。
+
+```text
+唯一工作线程：父任务等待子 Future
+队列：子任务等待工作线程
+结果：没有其他线程能打破等待
+```
+
+ThreadMXBean 的死锁检测不能发现所有业务等待环、外部资源依赖或上述任务饥饿。线程转储要结合池活跃数、队列长度、拒绝数、连接池等待和调用链分析。
+
+Thread.State.BLOCKED 主要表示等待进入监视器；ReentrantLock 等待通常表现为停车等待。RUNNABLE 也不能直接等同于持续占用 CPU，需要线程 CPU 或采样证据。虚拟线程诊断应核对目标 JDK 的 jcmd Thread.dump_to_file 与 JFR 能力。
+
+## 并发深挖 10：如何给出有说服力的并发验证？
+
+1. 先写不变量：余额不为负、已接收任务有终态、关闭后不再接纳任务等。
+2. 用 CountDownLatch、CyclicBarrier 等控制关键交错，禁止只靠 sleep 猜时序。
+3. 每次等待设置测试期限；失败时保留线程转储，而不是让 CI 永久挂起。
+4. 对取消、队列满、下游超时、任务异常和关闭竞争分别测试。
+5. 正确性测试与性能测试分开；JMH 测性能，jcstress 探索内存模型结果。
+6. 最后做有背压的端到端负载测试，观察吞吐、P99、队列、拒绝和恢复时间。
+
+**回答模板**：共享了什么 → 哪个操作必须原子 → 用什么建立 happens-before → 资源上限在哪 → 超时后如何收尾 → 用什么证据验证。能完整回答这六步，才是在解释并发设计。
 
 ---
 

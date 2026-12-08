@@ -1,8 +1,11 @@
-# StudyPilot 智能学习 Agent 项目设计与实施计划
+# StudyPilot 智能学习 Agent 项目设计与实施计划：Java / Python 双路线
+
+> **2026-12-08 合并修订**：合并 Java 与 Python 两版项目计划。第 1～18 节为共享需求与 Java 参考方案，第 19 节集中给出 Python 实现差异；不要求同时搭建两套后端。
+
 
 > 文档版本：V1.0  
 > 编写日期：2026-08-26  
-> 项目类型：Java 后端 Agent 应用  
+> 项目类型：智能学习 Agent；共用业务需求，Java 或 Python 二选一实现
 > 建议周期：6 周，单人每天投入 2～4 小时  
 > 核心技术栈：Java、Spring Boot、Spring MVC、Spring Security、MyBatis、MySQL、Redis、JWT、LLM API、Docker
 
@@ -89,9 +92,9 @@ V1.0 必须完成以下闭环：
 - 对导入资料中的问题，回答必须包含引用来源。
 - 资料中不存在的信息不能伪造为资料内容。
 - Agent 能正确完成至少四类工具调用。
-- 单次对话最多执行 6 个 Agent 步骤，避免无限循环。
+- 单次对话最多执行 6 个模型决策轮次，避免无限循环。
 - 用户之间的资料、会话和学习记录完全隔离。
-- 20 个预设资料问题的引用命中率达到 80% 以上。
+- 30 个预设资料问题的引用命中率达到 80% 以上。
 - 核心业务具备自动化测试。
 
 ## 3. 用户与核心流程
@@ -439,7 +442,7 @@ return limitReachedResponse();
 
 执行限制：
 
-- 每次请求最多 6 个 Agent 步骤。
+- 每次请求最多 6 个模型决策轮次。
 - 每步最多调用一个写工具，读工具可以按框架能力并行调用。
 - 单次请求设置模型 Token 上限。
 - 单个工具设置超时时间。
@@ -924,7 +927,7 @@ MySQL 是最终事实来源。Agent 运行、消息、计划、测验和学习�
 - 模型请求检索工具时，工具能够正确执行。
 - 工具参数不合法时被拒绝。
 - 模型连续调用工具后能够生成最终答案。
-- 达到 6 步后强制停止。
+- 达到 6 个模型决策轮次后停止继续决策并记录终态。
 - 写工具没有用户意图时不执行。
 
 #### 使用真实模型的评测集
@@ -1056,7 +1059,7 @@ DOCUMENT_MAX_SIZE_MB=20
 
 交付标准：
 
-- 20 条评测问题的引用命中率达到 80%。
+- 30 条评测问题的引用命中率达到 80%。
 - 不同用户之间检索结果完全隔离。
 
 ### 第 4 周：Agent 核心
@@ -1148,7 +1151,7 @@ DOCUMENT_MAX_SIZE_MB=20
 | 风险 | 影响 | 对策 |
 | --- | --- | --- |
 | 模型生成虚假引用 | 用户无法信任回答 | 引用只能从检索工具结果中选择，服务端校验块 ID |
-| Agent 无限调用工具 | 成本和响应时间失控 | 最大 6 步、重复调用检测、总超时 |
+| Agent 无限调用工具 | 成本和响应时间失控 | 最多 6 个模型决策轮次、重复调用检测、总超时 |
 | 文档提示词注入 | Agent 被资料诱导执行操作 | 资料视为不可信数据，服务端控制工具权限 |
 | 中文关键词检索效果差 | 找不到正确资料 | 标题加权、关键词扩展、重排，后续加入向量检索 |
 | PDF 提取质量差 | 引用内容缺失 | 保存失败原因，V1 不做 OCR，提示用户换用文本版 |
@@ -1187,3 +1190,433 @@ DOCUMENT_MAX_SIZE_MB=20
 11. 展示 Agent Run 中的工具调用步骤、耗时和 Token 用量。
 
 完成这套演示，即证明项目已经具备“知识检索、Agent 决策、工具执行、学习记录和个性化反馈”的完整业务闭环。
+
+
+## 19. Python 替代实现路线
+
+业务角色、接口语义、资料权限、确认流程、引用要求和验收用例沿用前文。只替换技术组件：Spring MVC → FastAPI，MyBatis/MySQL → SQLAlchemy/PostgreSQL，手写编排 → LangGraph，Java 后台任务 → Celery。数据库 SQL、迁移和向量索引分别实现，不能假定跨数据库直接复制。
+
+### 19.1 技术选型
+
+#### 3.1 核心技术
+
+| 分类 | 技术 | 用途 |
+| --- | --- | --- |
+| 语言 | Python 3.12+ | 主开发语言 |
+| Web API | FastAPI | REST API、参数校验、依赖注入 |
+| 数据模型 | Pydantic 2 | 请求、响应和工具参数模型 |
+| Agent 编排 | LangGraph | 状态图、工具节点、条件路由、持久化 |
+| ORM | SQLAlchemy 2 | 数据访问和事务 |
+| 数据迁移 | Alembic | 管理数据库结构变更 |
+| 主数据库 | PostgreSQL | 用户、文档、对话和学习数据 |
+| 向量检索 | pgvector | 存储和搜索文档向量 |
+| 缓存 | Redis | Token、限流、运行状态和短期缓存 |
+| 后台任务 | Celery | 文档解析、向量化和批量评测 |
+| PDF 解析 | PyMuPDF | 提取 PDF 文本和页码 |
+| 测试 | pytest | 单元测试和集成测试 |
+| HTTP 测试 | HTTPX | FastAPI 异步接口测试 |
+| 部署 | Docker Compose | 管理 API、Worker、数据库和 Redis |
+
+#### 3.2 为什么使用 LangGraph
+
+本项目需要：
+
+- 明确保存 Agent 状态。
+- 根据条件选择检索、计划、测验等工具。
+- 限制循环次数。
+- 支持失败重试和人工确认。
+- 记录每一步执行结果。
+
+LangGraph 适合把流程表达为可检查的状态图。V1.0 只使用单 Agent，不实现 Supervisor 和多 Agent。
+
+官方文档：<https://docs.langchain.com/oss/python/langgraph/overview>
+
+#### 3.3 模型提供商解耦
+
+业务层不能直接依赖某个具体模型。定义统一接口：
+
+```python
+from typing import Protocol
+
+
+class LLMClient(Protocol):
+    async def invoke(self, messages: list, tools: list) -> "ModelResult":
+        ...
+```
+
+模型名称、API 地址、密钥、超时和 Token 上限均通过环境变量配置。
+
+### 19.2 系统架构
+
+```text
+API 客户端
+    │
+    ▼
+FastAPI
+    ├── Authentication / JWT / Rate Limit
+    ├── Knowledge Base API
+    ├── Conversation API
+    ├── Study Plan API
+    └── Quiz API
+           │
+           ▼
+      Application Services
+           │
+           ├──► LangGraph Agent
+           │       ├── Search Tool
+           │       ├── Profile Tool
+           │       ├── Plan Tool
+           │       └── Quiz Tool
+           │
+           ├──► PostgreSQL + pgvector
+           ├──► Redis
+           └──► Celery Worker
+                    ├── 文档解析
+                    ├── 文本切分
+                    ├── Embedding
+                    └── 批量评测
+```
+
+#### 4.1 进程划分
+
+Docker Compose 中运行：
+
+- `api`：FastAPI Web 服务。
+- `worker`：Celery 后台任务进程。
+- `postgres`：PostgreSQL 和 pgvector。
+- `redis`：缓存和 Celery Broker。
+
+V1.0 不增加独立的模型网关和前端服务。
+
+### 19.3 项目目录设计
+
+```text
+studypilot-python/
+├── app/
+│   ├── main.py
+│   ├── api/
+│   │   ├── dependencies.py
+│   │   └── v1/
+│   │       ├── auth.py
+│   │       ├── knowledge_bases.py
+│   │       ├── documents.py
+│   │       ├── conversations.py
+│   │       ├── study_plans.py
+│   │       └── quizzes.py
+│   ├── core/
+│   │   ├── config.py
+│   │   ├── security.py
+│   │   ├── exceptions.py
+│   │   ├── logging.py
+│   │   └── rate_limit.py
+│   ├── db/
+│   │   ├── base.py
+│   │   ├── session.py
+│   │   └── models/
+│   ├── schemas/
+│   ├── repositories/
+│   ├── services/
+│   ├── agent/
+│   │   ├── state.py
+│   │   ├── graph.py
+│   │   ├── prompts.py
+│   │   ├── policies.py
+│   │   ├── model_client.py
+│   │   ├── nodes/
+│   │   └── tools/
+│   ├── rag/
+│   │   ├── parsers/
+│   │   ├── chunker.py
+│   │   ├── embeddings.py
+│   │   ├── retrieval.py
+│   │   └── reranker.py
+│   └── workers/
+│       ├── celery_app.py
+│       └── document_tasks.py
+├── alembic/
+├── tests/
+│   ├── unit/
+│   ├── integration/
+│   └── evaluation/
+├── evaluation/
+│   ├── datasets/
+│   ├── run_eval.py
+│   └── report.py
+├── storage/
+├── scripts/
+├── Dockerfile
+├── compose.yaml
+├── pyproject.toml
+├── .env.example
+└── README.md
+```
+
+### 19.4 Agent 状态图设计
+
+#### 7.1 Agent State
+
+```python
+from typing import Annotated, Literal, TypedDict
+
+
+class AgentState(TypedDict):
+    user_id: int
+    conversation_id: int
+    knowledge_base_id: int
+    messages: list
+    intent: str | None
+    retrieved_chunks: list[dict]
+    citations: list[dict]
+    pending_confirmation: dict | None
+    step_count: int
+    status: Literal["RUNNING", "COMPLETED", "FAILED", "WAITING_CONFIRMATION", "LIMIT_REACHED", "CANCELLED"]
+    final_answer: str | None
+```
+
+#### 7.2 节点
+
+| 节点 | 职责 |
+| --- | --- |
+| `load_context` | 加载会话摘要、用户和知识库上下文 |
+| `agent` | 调用模型并决定回答或调用工具 |
+| `validate_tool` | 校验工具名、参数、权限和确认要求 |
+| `execute_tool` | 执行受控工具 |
+| `evaluate_evidence` | 判断检索证据是否充分 |
+| `finalize` | 生成最终回答并验证引用 |
+| `persist` | 保存消息、Run、Step、Token 和引用 |
+| `fail_safe` | 统一处理超时、循环和工具失败 |
+
+#### 7.3 条件路由
+
+```text
+START
+  │
+  ▼
+load_context
+  │
+  ▼
+agent
+  ├── final answer ───────────────► finalize
+  ├── tool call ─► validate_tool ─► execute_tool ─► agent
+  ├── needs confirmation ─────────► persist waiting state
+  └── error / limit ──────────────► fail_safe
+```
+
+#### 7.4 执行限制
+
+- 单次最多 6 个模型决策轮次，固定基础设施节点另计。
+- 单次总超时建议 60 秒。
+- 单个工具默认超时 10 秒。
+- 模型调用根据供应商能力设置超时。
+- 相同工具和参数连续调用两次时停止循环。
+- 每次 Run 设置输入、输出 Token 上限。
+- 达到限制后返回可读信息，并保存 `LIMIT_REACHED` 状态。
+
+### 19.5 Celery 后台任务
+
+#### 13.1 文档处理任务
+
+```text
+parse_document
+    ↓
+chunk_document
+    ↓
+generate_embeddings
+    ↓
+mark_document_ready
+```
+
+任务要求：
+
+- 每一步幂等。
+- 相同文档不能重复生成文本块。
+- 模型限流错误允许退避重试。
+- 格式错误和空文档不重试。
+- 重试次数达到上限后标记 `FAILED`。
+- 数据库写入失败必须回滚。
+- 日志携带文档 ID 和 Celery Task ID。
+
+#### 13.2 批量 Embedding
+
+- 文本块分批请求 Embedding 服务。
+- 每批大小通过配置控制。
+- 保存模型名称和向量维度。
+- 切换 Embedding 模型时创建新的索引版本，不直接混用不同维度向量。
+
+### 19.6 Docker Compose
+
+服务：
+
+```yaml
+services:
+  api:
+    # FastAPI
+  worker:
+    # Celery Worker
+  postgres:
+    # PostgreSQL + pgvector
+  redis:
+    # Redis
+```
+
+必须提供：
+
+```text
+Dockerfile
+compose.yaml
+.env.example
+Alembic 迁移
+初始化脚本
+README.md
+```
+
+环境变量：
+
+```text
+APP_ENV=
+SECRET_KEY=
+DATABASE_URL=
+REDIS_URL=
+CELERY_BROKER_URL=
+LLM_PROVIDER=
+LLM_BASE_URL=
+LLM_API_KEY=
+LLM_MODEL=
+EMBEDDING_MODEL=
+EMBEDDING_DIMENSION=
+AGENT_MAX_STEPS=6
+AGENT_TIMEOUT_SECONDS=60
+DOCUMENT_STORAGE_PATH=/app/storage
+DOCUMENT_MAX_SIZE_MB=20
+```
+
+真实 `.env` 不得提交到 Git。
+
+### 19.7 六周实施计划
+
+#### 第 1 周：Python 工程和认证
+
+任务：
+
+- 创建 `pyproject.toml` 和项目目录。
+- 配置 FastAPI、Pydantic Settings 和日志。
+- 配置 SQLAlchemy、PostgreSQL 和 Alembic。
+- 实现用户、密码哈希、JWT 和 Refresh Token。
+- 配置 Redis 登录限制。
+- 创建 Dockerfile 和 Compose 骨架。
+- 编写认证测试。
+
+验收：
+
+- Docker Compose 能启动 API、PostgreSQL 和 Redis。
+- 注册、登录、刷新和注销测试通过。
+
+#### 第 2 周：知识库和异步文档处理
+
+任务：
+
+- 实现知识库 CRUD。
+- 实现文件校验和安全存储。
+- 接入 Celery Worker。
+- 实现 Markdown、TXT 和 PDF 解析。
+- 实现分块、状态更新和失败重试。
+- 编写文档处理测试。
+
+验收：
+
+- 当前目录 Markdown 可以成功解析。
+- PDF 成功提取文字或返回明确失败原因。
+- 文档处理不阻塞上传接口。
+
+#### 第 3 周：Embedding 和 RAG
+
+任务：
+
+- 启用 pgvector。
+- 实现 Embedding 适配器和批处理。
+- 实现向量与关键词混合检索。
+- 实现重排和相关性阈值。
+- 返回真实引用信息。
+- 创建 20 条检索评测数据。
+
+验收：
+
+- 检索评测的引用命中率达到 80%。
+- 删除文档后不再返回其文本块。
+
+#### 第 4 周：LangGraph Agent
+
+任务：
+
+- 定义 AgentState 和图节点。
+- 实现模型适配器。
+- 实现检索、目录和学习画像工具。
+- 实现工具参数与权限校验。
+- 实现步骤、超时和重复调用限制。
+- 保存 Agent Run、Step、消息和引用。
+- 使用 Fake LLM 完成确定性测试。
+
+验收：
+
+- Agent 能自主调用检索并生成带引用回答。
+- 恶意或错误工具调用被服务端拒绝。
+
+#### 第 5 周：计划、测验和进度
+
+任务：
+
+- 实现学习计划生成和确认保存。
+- 实现测验结构化生成。
+- 实现答题、评分和解析。
+- 实现知识点掌握度更新。
+- 实现复习建议。
+- 补充事务和幂等测试。
+
+验收：
+
+- 完成一次计划生成、确认和任务打卡。
+- 完成一次测验、提交、评分和进度更新。
+
+#### 第 6 周：安全、评测和交付
+
+任务：
+
+- 加入提示词注入、越权和文件安全测试。
+- 完成 30 条真实模型评测。
+- 优化分块、TopK、Prompt 和阈值。
+- 增加限流、Token 预算和使用记录。
+- 完善健康检查、日志和错误处理。
+- 完成 README、API 文档和演示脚本。
+
+验收：
+
+- 关键安全场景全部通过。
+- 新环境按照 README 可以完整部署。
+
+---
+
+## 20. 双路线共用的可靠性与验收细化
+
+### 20.1 步骤预算、状态与确认
+
+“最多 6 步”应明确口径。本项目将其定义为模型决策轮次上限；上下文加载、验证、持久化等固定节点另统计节点数，不与业务决策轮次混淆。工具调用另设总数与并发上限，长任务还受总 deadline、Token 和费用预算约束。
+
+Java 与 Python API 共用 RUNNING、WAITING_CONFIRMATION、COMPLETED、FAILED、LIMIT_REACHED、CANCELLED 状态。确认记录绑定 runId、用户、工具名、参数摘要和期限，恢复后重新检查权限，原子消费确认并使用业务幂等键，防止重复提交或参数替换。
+
+### 20.2 Celery 与 LangGraph 不自动提供恰好一次
+
+Celery 的确认时机、worker 丢失时是否重新投递、可见性超时与重试配置需要显式选择；默认行为不能简化成“任务失败一定重跑”。acks_late 也不能替代幂等业务提交。数据库提交后、状态记录前崩溃，任务仍可能重复执行。[Celery Tasks](https://docs.celeryq.dev/en/stable/userguide/tasks.html)。
+
+LangGraph 的 Checkpoint 用于保存执行状态，不与任意外部 API 自动组成事务。可能重放的节点要把非确定性结果与副作用边界设计清楚，持久化执行标识，并允许安全恢复。线程标识必须绑定当前用户，不能让客户端任意引用另一个用户的 Checkpoint。[LangGraph 持久化](https://docs.langchain.com/oss/python/langgraph/persistence)。
+
+### 20.3 索引版本与删除一致性
+
+每个文本块保存文档版本、切分版本、Embedding 模型与维度。即使两个模型维度相同，也不能假定向量空间可混用。重建新索引后用固定评测集验收，再原子切换活动索引版本，保留回滚窗口。
+
+删除资料时先在权威数据库中使其不可访问，检索与引用输出都校验活动版本和权限，再异步清理对象存储、向量、摘要和缓存。清理失败可重试；旧向量尚未删除不应成为继续泄漏资料的理由。
+
+### 20.4 统一评测口径与实施范围
+
+30 个问题、80% 命中率等指标仅为教学起点，报告中写清分母、无答案样本、权限样本与失败原因。Schema 合法、检索命中、引用支持和回答正确是不同指标，不能互相替代。
+
+新项目先选 Java 或 Python 路线完成闭环。共同验收用同一组 HTTP 用例与评测集；实现差异记录在数据库迁移、依赖锁文件和 README 中，而不是维护两套不同的业务规则。

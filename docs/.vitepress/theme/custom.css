@@ -80,6 +80,14 @@ a:focus-visible { outline: 2px solid var(--vp-c-brand-1); outline-offset: 3px; }
 .learning-page .vp-doc ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 0; list-style: none; }
 .learning-page .vp-doc li { display: flex; margin: 0; min-width: 0; }
 .learning-page .vp-doc li > a { display: flex; align-items: center; width: 100%; padding: 16px 18px; border-radius: 12px; }
+/* VitePress hides its footer on sidebar pages; the learning index keeps it. */
+.learning-page .VPFooter.has-sidebar { display: block; }
+@media (min-width: 960px) {
+  .learning-page .VPFooter.has-sidebar { margin-left: var(--vp-sidebar-width); }
+}
+@media (min-width: 1440px) {
+  .learning-page .VPFooter.has-sidebar { margin-left: calc((100vw - var(--vp-layout-max-width)) / 2 + var(--vp-sidebar-width)); }
+}
 .knowledge-page .vp-doc h3 > a:not(.header-anchor) { display: block; padding: 20px 24px; border-radius: 12px; }
 .study-page { --vp-sidebar-width: 320px; }
 .study-page .VPSidebar .nav { display: grid; gap: 14px; padding-top: 14px; }

@@ -1,5 +1,7 @@
 # Java Spring MVC 详细学习教程
 
+> **2026-12-08 修订**：已补充面试深挖专题，细化原理、适用边界、常见追问与验证练习，并修正部分版本相关示例。建议完成基础章节后阅读文末专题。
+
 > 适合人群：已掌握 Java、HTTP、Maven、Spring IoC/DI 基础。  
 > 学习目标：理解 Spring MVC 的请求处理机制，并能独立开发、测试和排查传统页面应用与 REST API。  
 > 基准：现代 Spring Framework 7 / Spring Boot 4 的 Servlet 技术栈；Spring 6 / Boot 3 的核心概念基本相同。  
@@ -82,7 +84,7 @@ Spring MVC 是基于 Servlet API 的 Web 框架。Spring Boot 负责自动配置
 ```xml
 <dependency>
     <groupId>org.springframework.boot</groupId>
-    <artifactId>spring-boot-starter-web</artifactId>
+    <artifactId>spring-boot-starter-webmvc</artifactId>
 </dependency>
 ```
 
@@ -92,7 +94,7 @@ Starter 通常引入 Spring MVC、Servlet 容器和 JSON 支持。Boot 简化配
 
 ```bash
 ./mvnw dependency:tree -Dincludes=org.springframework
-# spring-boot-starter-web
+# spring-boot-starter-webmvc
 # ├── spring-web / spring-webmvc      ← Spring MVC 本体(DispatcherServlet/@GetMapping)
 # ├── spring-boot-starter-tomcat      ← Servlet 容器(监听端口、管理线程)
 # └── spring-boot-starter-json        ← Jackson(消息转换器的 JSON 实现)
@@ -493,7 +495,7 @@ public TaskResponse negotiate() {
 
 ```bash
 curl -i -H 'Accept: application/json' localhost:8080/probe/negotiate
-# 200, Content-Type: application/json        ← MappingJackson2HttpMessageConverter 命中
+# 200, Content-Type: application/json        ← Boot 4 默认 JacksonJsonHttpMessageConverter 命中
 
 curl -i -H 'Accept: application/xml' localhost:8080/probe/negotiate
 # 406 Not Acceptable                          ← 没有 XML 转换器(未引 jackson-dataformat-xml)
@@ -574,8 +576,8 @@ public class HelloController {
     public Map<String, String> hello() { return Map.of(...); }
 }
 curl -i localhost:8080/api/hello
-# 404, 模板错误日志: Error resolving template [api/hello]...
-# ← 返回值被当成了"逻辑视图名"去找模板(第12节路径), Map 没有 toString 视图 → 404
+# Map 返回值加入 Model，再按请求推导默认视图名 api/hello，并不是把 Map 转成视图名。
+# 缺少模板时可能是模板解析异常(通常 500)、转发失败或循环视图错误，取决于视图配置；不能断言为 404。
 
 // 版本C: @Controller + 方法上补 @ResponseBody:
 @GetMapping @ResponseBody
@@ -1033,10 +1035,11 @@ curl -i -X POST localhost:8080/form -d 'title=写周报&priority=2'
 # Content-Type: application/x-www-form-urlencoded (curl -d 的默认)
 # ✓ 字段按名绑定成功
 
-# 给 form 接口喂 JSON — 绁定失败:
+# 给 form 接口喂 JSON — JSON 正文不会参与 @ModelAttribute 的常规参数绑定:
 curl -i -X POST localhost:8080/form -H 'Content-Type: application/json' -d '{"title":"x"}'
-# 415 — @ModelAttribute 走的是表单绑定通道, 不消费 JSON body
-# (反过来给 /json 喂 form 编码 → 也是 415: 通道不匹配)
+# 没有 consumes 限制时不必然为 415：DTO 可能保留默认值，或因 @Valid 校验失败返回 400。
+# 若显式声明 consumes="application/x-www-form-urlencoded"，JSON 请求才因映射媒体类型不符返回 415。
+# 给 @RequestBody DTO 接口喂 form 编码，且无可读取该类型的转换器时，通常为 415。
 ```
 
 `@ModelAttribute` 的隐式形态（不写注解的自定义对象参数默认按模型属性绑定）也是查询对象绑定的常见写法：`search(TaskQuery query)` 会把 `?status=TODO&page=2` 填进对象字段。
@@ -1661,17 +1664,16 @@ ResponseEntity<Void> delete(@PathVariable long id) {
 @DeleteMapping("/{id}")
 public ResponseEntity<String> delete(@PathVariable long id) {
     service.delete(id);
-    return ResponseEntity.noContent().body("deleted");   // 想塞提示文字
+    return ResponseEntity.noContent().build();          // 正确：204 无正文
 }
-# 实际响应: 200 + "deleted"(框架发现 204+body 冲突, 静默改成 200 或丢 body, 视版本)
-# 客户端按 204 处理的契约被打破
+// noContent() 返回 HeadersBuilder，没有 body() 方法，原先的 .body("deleted") 无法编译。
+// status(204).body("deleted") 虽能表达出来，却违反 204 无正文的 HTTP 契约；不要依赖容器丢弃正文。
 
 // 形态② @RestController 返回 null:
 @DeleteMapping("/{id}")
 public void delete(@PathVariable long id) { service.delete(id); }
-# void/返回 null → 框架写 200 + 空 body(不是 204!)
-# 客户端如果 switch(status) 里只认 204 → 落到 default 分支
-# 规范: 明确表达"无内容"就显式 ResponseEntity.noContent().build() — 状态码是契约, 别让默认值代言
+// 没有 @ResponseStatus 或其他状态设置时，void 通常得到 200 + 空正文。
+// 规范：明确表达无内容就显式 ResponseEntity.noContent().build()。
 ```
 
 ## 43. 下载文件
@@ -1943,9 +1945,10 @@ public void extendMessageConverters(
 // ✗ 危险版: configureMessageConverters — 你的列表会"顶替"默认列表
 @Override
 public void configureMessageConverters(List<HttpMessageConverter<?>> converters) {
-    converters.add(new MappingJackson2HttpMessageConverter(myMapper()));
+    converters.add(new JacksonJsonHttpMessageConverter(myMapper())); // Spring 7 / Jackson 3
     // Boot 预置的 String/Resource/表单等转换器全部消失:
-    // 后果: 返回 String 406、下载 Resource 406、form 绑定失败... 全站连环 415/406
+    // 独立 MVC 配置中加入自定义转换器会抑制默认转换器注册；Boot 下还需看其他 configurer。
+    // Resource 等响应可能失去支持；@ModelAttribute 表单绑定不依赖消息转换器，不能据此断言失败。
 }
 
 // ✓ 安全版: extendMessageConverters — 在默认列表"后面追加"
@@ -2607,22 +2610,21 @@ public class WebConfig implements WebMvcConfigurer {
 
 `@EnableWebMvc` 表示全面接管 MVC 配置。在 Spring Boot 应用中随意添加可能关闭部分 Boot MVC 自动配置。只需定制时实现 `WebMvcConfigurer` 即可。
 
-实例：加一个注解"炸掉全家"的对照清单。
+实例：区分 Framework 默认 MVC 能力与 Boot 的补充配置。
 
 ```text
 正常 Boot 应用:
-✓ JSON 接口 200        ✓ 静态资源 /index.html 200     ✓ 错误响应是 JSON ProblemDetail
+✓ JSON 接口 200        ✓ 静态资源 /index.html 200     ✓ 错误响应按配置返回 JSON / ProblemDetail
 
 加上 @EnableWebMvc 后(代码一行没改):
-✗ Accept: application/json → 406!(Jackson 转换器的自动配置没了)
-✗ GET /index.html → 404(静态资源映射没了)
-✗ 错误响应变回 Servlet 默认 HTML 错误页
+△ Framework 仍会按 classpath 注册默认消息转换器，JSON 并不必然变成 406。
+△ Boot 的默认静态资源映射等 MVC 补充配置可能退让，需要自行配置并验证。
+△ Boot 的错误自动配置是另一套条件，不能断言所有错误都变成 Servlet HTML。
 原因: 该注解语义 = "我自己全面接管 MVC 配置"(它 @Import 的 DelegatingWebMvcConfiguration
-     与 Boot 的 WebMvcAutoConfiguration 条件互斥) — Boot 的默认配置全部退位
+     产生 WebMvcConfigurationSupport 类型的配置，使 Boot WebMvcAutoConfiguration 退让)
 
 修复: 删注解; 需要定制 → implements WebMvcConfigurer(第65节)
-@Deprecated 场景: 从老 Spring(非 Boot)项目拷配置类时的典型带入 —
-                迁移代码时 grep @EnableWebMvc 应当零命中
+接管 MVC 是合法需求；只做增量定制时不要添加该注解，它本身并非 @Deprecated。
 ```
 
 ## 67. 静态资源
@@ -2640,15 +2642,15 @@ classpath:/public/
 
 curl -i localhost:8080/app.js
 # 200, Content-Type: text/javascript
-# 注意: 它不经过你的 Interceptor(MVC 层)但经过 Filter(Servlet 层) — 排障时别混淆
+# 静态资源由 ResourceHttpRequestHandler 处理，也可能经过匹配路径的 MVC Interceptor。
+# Filter 是否执行还取决于其 URL 映射和 dispatcher 类型；不要把静态资源当成天然豁免。
 
 自定义追加(不影响默认):
 @Override
 public void addResourceHandlers(ResourceHandlerRegistry registry) {
     registry.addResourceHandler("/assets/**")
             .addResourceLocations("classpath:/custom-assets/",
-                                  "file:/opt/shared-assets/");   // 外部目录(挂载卷)
-    registry.addResourceHandler("/assets/**")
+                                  "file:/opt/shared-assets/")    // 外部目录(挂载卷)
             .setCacheControl(CacheControl.maxAge(Duration.ofDays(7)));  // 静态资源长缓存
 }
 ```
@@ -3038,10 +3040,13 @@ public class TaskEventRegistry {
 
     public DeferredResult<TaskResponse> wait_for(long taskId) {
         DeferredResult<TaskResponse> result = new DeferredResult<>(5_000L);
-        waiting.put(taskId, result);
+        // 此教学模型明确限制：每个任务只允许一个等待者；广播需改成多订阅者模型。
+        if (waiting.putIfAbsent(taskId, result) != null) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "已有等待请求");
+        }
 
         // 清理三钩: 无论哪条路结束都必须出表(正文"避免泄漏"的机械落地)
-        Runnable cleanup = () -> waiting.remove(taskId);
+        Runnable cleanup = () -> waiting.remove(taskId, result); // 不删除后来注册的新请求
         result.onCompletion(cleanup);          // 正常完成
         result.onTimeout(() -> {               // 超时: 设 503 后同样触发 onCompletion
             result.setErrorResult(ProblemDetail.forStatus(HttpStatus.SERVICE_UNAVAILABLE));
@@ -4565,6 +4570,136 @@ void createReturns201WithLocation() throws Exception {
 ```
 
 每天两小时建议：30 分钟学习原理，70 分钟编码，10 分钟观察请求日志，10 分钟复盘。掌握 Spring MVC 的标准不是会写 `@GetMapping`，而是能完整说明请求从容器进入 DispatcherServlet、如何找到方法、怎样解析参数和返回值，以及异常最终如何变成 HTTP 响应。
+
+---
+
+# 面试深挖与请求链路实战
+
+> 2026-12-08 补充。建议先掌握前文参数绑定、异常处理和异步章节，再按本章的「结论—机制—边界—验证」回答面试。以下基于 Servlet MVC；不要把 WebFlux 的事件循环与返回类型规则直接套进来。
+
+## MVC 深挖 1：一次请求到底经历了什么？
+
+**结论**：DispatcherServlet 负责调度；HandlerMapping 找处理器，HandlerAdapter 知道怎样调用它。返回 JSON 主要经过返回值处理器和消息转换器，不经过模板渲染。
+
+```text
+容器 → Filter 链（含 Spring Security）→ DispatcherServlet
+  → HandlerMapping → HandlerExecutionChain（处理器 + 拦截器）
+  → preHandle → HandlerAdapter
+  → 参数解析器 → 绑定/转换/校验 → Controller（可能是代理）
+  → 返回值处理器 → HttpMessageConverter 或 ModelAndView
+  → postHandle → 必要时解析和渲染视图 → afterCompletion
+异常 → HandlerExceptionResolver 链 → 错误响应或继续交给容器
+```
+
+不能机械地说每次都会依次调用三个拦截器回调：preHandle 返回 false 会中断；处理器抛异常时不执行正常 postHandle；异步启动后当前分派先退出，完成时还可能发生 ASYNC 再分派。计时和日志需要识别请求身份与分派类型，避免记录两次。
+
+**追问：为什么找到了 Controller 仍然 400？** 因为参数解析、JSON 解码或校验通常先于方法体，断点打在方法第一行可能根本不会命中。先看异常类型和参数索引，再看业务代码。
+
+**验证**：分别构造「找不到路径」「路径存在但 JSON 损坏」「业务主动抛异常」三个请求，在 Filter、preHandle、方法体和异常处理器处记录同一 requestId，比较哪些阶段执行了。
+
+## MVC 深挖 2：400、404、405、406、415 如何定位？
+
+| 状态 | 核心问题 | 优先检查 |
+|---|---|---|
+| 400 | 输入无法解析、绑定或校验失败 | JSON 语法、类型、必填参数、校验异常 |
+| 404 | 没有对应资源/处理路径 | context-path、代理重写、映射和资源位置 |
+| 405 | 路径存在但不支持该 HTTP 方法 | GetMapping/PostMapping 和 Allow 响应头 |
+| 406 | 无法提供 Accept 可接受的表示 | produces、返回类型、可写转换器 |
+| 415 | 请求 Content-Type 不受支持 | consumes、可读转换器、multipart 的 part 类型 |
+
+**机制**：`Content-Type` 描述已经发送的正文；`Accept` 描述希望接收的表示。两者作用于不同方向。匹配 consumes/produces 的映射阶段也可能直接失败，不是所有 415/406 都来自转换器。
+
+例如 `@ModelAttribute` 不读取 JSON 正文，并不意味着它必须返回 415。未限制 consumes 的方法可能得到空字段对象，然后因校验失败返回 400，甚至成功返回默认对象。必须结合方法签名与注解判断结果。
+
+**追问：400 能否都返回 200 加 errorCode？** 技术上可以自定义，但会破坏 HTTP 客户端、网关和监控对失败的识别。业务错误码与 HTTP 状态负责不同层次，应该同时保持稳定。
+
+## MVC 深挖 3：数据绑定为何也是安全边界？
+
+**结论**：不要直接把请求绑定到持久化实体。DTO 只声明允许客户端修改的字段；身份、角色、价格和租户标识由可信服务端上下文确定。
+
+假设 User 实体含 `role`、`enabled`、`tenantId`。即使页面没有这些输入框，攻击者仍可自行构造表单。实体绑定后直接 save，会把「可绑定」误当成「有权限修改」。这是批量赋值风险，不是多加一个 @Valid 就能解决。
+
+```java
+// 参数 DTO：客户端只能提交展示名。
+public record RenameUserRequest(
+        @jakarta.validation.constraints.NotBlank String displayName) {}
+
+// Controller 片段：principal 来源还需经过应用的认证与授权配置。
+@PatchMapping("/users/{id}/name")
+public ResponseEntity<Void> rename(
+        @PathVariable long id,
+        @Valid @RequestBody RenameUserRequest request,
+        java.security.Principal principal) {
+    userService.renameAuthorized(principal.getName(), id, request.displayName());
+    return ResponseEntity.noContent().build();
+}
+```
+
+**追问：路径 id 已经合法，为什么还会越权？** 类型合法只说明它是 long，不说明当前用户能访问该记录。必须在业务层按用户、租户及资源关系授权，并考虑查询本身带上租户条件。
+
+**验证**：合法用户修改自己的资源应成功；替换为其他用户的 id 应失败；额外提交 role 字段不得改变权限。对未知字段选择忽略还是拒绝，要显式制定 API 契约。
+
+## MVC 深挖 4：校验异常为什么不止一种？
+
+`@Valid @RequestBody DTO` 的对象校验通常产生 MethodArgumentNotValidException；直接在方法参数上声明约束，如 `@Min(1) @RequestParam int page`，可触发 MVC 内建方法校验，产生 HandlerMethodValidationException。
+
+Spring 6.1+ 支持 MVC 内建方法校验。Controller 类上的 `@Validated` 还可能引入代理式方法校验，异常路径不同；迁移时要明确选择方案，不能复制两个处理器就认为全覆盖。
+
+**关键区分**：请求输入约束失败属于客户端问题；返回值约束失败表示服务端生成了违反契约的结果，应按服务端错误处理。HandlerMethodValidationException 能通过 `isForReturnValue()` 区分，不能一律转成 400。
+
+统一错误体可包含稳定的错误码、字段路径、可展示消息和 requestId。不要把拒绝值中的密码、完整请求体、SQL 或堆栈放进响应。
+
+**追问：BindingResult 放在哪里？** 对支持局部绑定结果处理的参数，应紧跟对应模型参数。既然在方法内接管错误，就必须检查 hasErrors，不能继续当成合法输入保存。
+
+验证至少覆盖：JSON 损坏、字段类型错误、字段约束失败、方法参数约束失败、返回值约束失败。依据：[MVC Validation](https://docs.spring.io/spring-framework/reference/web/webmvc/mvc-controller/ann-validation.html)。
+
+## MVC 深挖 5：Filter、Interceptor、Advice 怎样分工？
+
+| 机制 | 所属层 | 适合承担 |
+|---|---|---|
+| Filter | Servlet | 请求包装、跨请求技术处理、安全过滤链 |
+| HandlerInterceptor | MVC 处理器链 | 已映射处理器的上下文、业务请求观测 |
+| ControllerAdvice | MVC 异常/绑定/模型扩展 | 控制器层错误契约、绑定规则 |
+
+**边界**：ControllerAdvice 通过 MVC 的异常解析链生效，不能自动兜住所有 Filter 中的异常。安全过滤链中的认证失败、拒绝访问通常由对应安全处理器处理，再统一成兼容的错误体。
+
+拦截器可以匹配静态资源处理器，但并非所有请求都一定有 MVC 处理器。因此不宜把应用唯一的认证边界寄托在一个业务 Interceptor 上。Spring Security 的授权配置也必须考虑 ERROR、ASYNC 分派及静态路径。
+
+**追问：CORS 为什么 OPTIONS 就被拒绝？** 浏览器预检请求可能没有业务认证凭证，需要让 CORS 处理与安全链正确协作。允许跨域只影响浏览器访问策略，不代表业务接口已经鉴权；也不要把带凭证的请求配置成任意来源。
+
+## MVC 深挖 6：异步 MVC 是否让业务完全不占线程？
+
+**结论**：异步 MVC 释放原始 Servlet 请求线程，任务本身仍消耗执行线程或外部异步资源；它不会把阻塞数据库查询变成无成本调用。
+
+`Callable` 通常由 MVC 的任务执行器处理。`DeferredResult` 由业务事件、消息回调或其他线程提供结果。完成时容器重新分派，以继续处理返回值。若执行器、连接池、注册表和输出缓冲不受限制，异步只会把阻塞点转移。
+
+超时要区分三件事：客户端停止等待、HTTP 异步请求完成、下游任务真正停止。前两者不保证第三者。为 HTTP/数据库调用配置自身超时，并对取消、异常、断连和正常完成执行幂等清理。
+
+前文 TaskEventRegistry 是「每个 taskId 一个等待者」的教学实现。若需要多人订阅同一任务，应改成请求级订阅标识与多订阅者集合，并设置总容量、每用户上限与超时。事件发生在注册之前还可能丢通知：常用方案是先查持久化状态，注册后再查一次，并通过版本号或结果竞争避免重复完成。
+
+**追问：同一个 ThreadLocal 在异步线程中还在吗？** 不保证。requestId、MDC 和安全上下文需要有明确传播与恢复方案；普通线程事务更不会因为用了 Callable 就自动跨线程。
+
+## MVC 深挖 7：SSE、下载与重试有什么隐藏成本？
+
+SSE 是服务端到客户端的单向事件流，不是 WebSocket。要考虑代理缓冲、空闲超时、心跳、慢客户端、连接上限和断线恢复。Last-Event-ID 只是恢复线索，服务端还需要可重放的事件存储；重连不自动提供恰好一次处理。
+
+下载大文件时不要先 readAllBytes 再返回：这会把文件大小变成单请求堆内存成本。使用 Resource 或流式输出，并核对范围请求、权限、文件名编码与连接关闭。对用户提供的路径做规范化与目录边界检查，避免路径穿越。
+
+**重试陷阱**：客户端超时后无法知道服务器是否已经提交。创建订单等写请求需要幂等键、请求摘要及持久化唯一约束；只把按钮禁用不能抵御网络重试或并发提交。幂等结果还应定义「相同键但不同请求内容」的冲突语义。
+
+## MVC 深挖 8：如何证明接口契约没有被统一包装破坏？
+
+ResponseBodyAdvice 适合按约定包装特定响应，不能无条件把所有值变成统一对象：String 转换器、Resource 下载、流式事件、ProblemDetail、ResponseEntity 状态与 204 都有不同语义。对 String 返回值强行替换成对象还可能与已经选定的转换器不兼容。
+
+测试应验证真实 HTTP 语义，而不是只断言业务 JSON 中的 success 字段：
+
+1. POST 创建返回 201 和 Location；DELETE 无正文返回 204。
+2. 不可接受的 Accept 返回 406；非法 Content-Type 返回 415。
+3. 错误响应有稳定状态、媒体类型、错误码与 requestId，无敏感堆栈。
+4. 文件响应仍是文件字节，SSE 仍按事件格式输出，不能被 JSON 套壳。
+5. MockMvc 的异步请求使用 asyncStarted 和 asyncDispatch；另以真实服务器测试代理、超时和断连。
+
+**口述模板**：先说明请求在哪一层失败，再说明谁生成响应，最后给出能区分假设的测试。这样比仅背「DispatcherServlet 是前端控制器」更有说服力。
 
 ---
 

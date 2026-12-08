@@ -25,6 +25,7 @@ docs/public/               Logo、头像与自动复制的下载原文
 docs/.vitepress/config.mjs  导航、搜索和主题配置
 docs/.vitepress/theme/     主题扩展、原文下载与旧链接兼容
 scripts/prepare-docs.mjs   文档目录和分段页面生成
+scripts/document-merges.json  文档合并记录与旧入口兼容
 scripts/check-site.mjs     静态链接、原文下载、代码块完整性检查
 .github/workflows/         GitHub Pages 构建与发布
 ```
@@ -34,6 +35,19 @@ scripts/check-site.mjs     静态链接、原文下载、代码块完整性检�
 长文保留原有分段规则：优先在相隔 120 行以上的章节标题处分段，否则在约 240 行后的完整顶层块边界分段，确保代码块、表格和列表完整。分段页提供目录、本段大纲、上下段和完整原文下载。
 
 旧的 `/read.html?doc=文件名.md&segment=段号` 链接会跳转到相应的新页面；主要栏目保留原来的 `.html` 地址。旧代码仅作为历史资产保留在 `assets/`，新站点使用 `docs/` 下的主题与资源。
+
+当前保留 19 份学习文档。2026-12-08 合并了以下重复资料，独有内容已整合进保留文档：
+
+| 删除的重复原文 | 保留文档 |
+|---|---|
+| Agent开发学习路线.md | Agent详细开发学习路线.md |
+| Java-Redis详细学习教程.md | Redis学习文档.md |
+| JWT与Web认证学习文档.md | Java-登录认证-Session与JWT详细学习教程.md |
+| StudyPilot-Python智能学习Agent项目设计与实施计划.md | StudyPilot智能学习Agent项目设计与实施计划.md |
+
+数据库基础与 MyBatis、Redis 通用教程与数据库协作专题、TaskHub 与 StudyPilot 各自有不同学习目标，继续独立维护。StudyPilot 在同一份需求文档中提供 Java/Python 两条可选实现路线。
+
+合并记录用于生成旧分段入口，不再产生重复目录项或重复下载文件。旧链接若带有仍存在的标题锚点，会定位对应新分段；无法对应的旧段号回到统一教程开篇。正文目录链接会自动改写到实际分段页面。
 
 ## 构建与验证
 

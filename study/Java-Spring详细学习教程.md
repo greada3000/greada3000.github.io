@@ -1,5 +1,7 @@
 # Java Spring 详细学习教程
 
+> **2026-12-08 修订**：已补充面试深挖专题，细化原理、适用边界、常见追问与验证练习，并修正部分版本相关示例。建议完成基础章节后阅读文末专题。
+
 > 适合人群：已掌握 Java 核心语法、Maven、JUnit、HTTP、SQL、JDBC 和 JPA/MyBatis 基础。  
 > 学习目标：理解 Spring 的设计思想，能够独立构建、测试、安全化、监控和部署一个分层 REST 应用。  
 > 基准：现代 Spring Boot 4 / Spring Framework 7 风格。维护中的 Boot 3 项目核心概念相同，但依赖版本和部分 API 会有差异。  
@@ -160,7 +162,7 @@ Spring Boot Starter 会组合常用依赖，因此项目通常无需逐个声明
 
 ```bash
 ./mvnw dependency:tree -Dincludes=org.springframework | head -25
-# spring-boot-starter-web
+# spring-boot-starter-webmvc
 # ├── spring-boot-starter          ← Boot 核心(自动配置引擎)
 # │   ├── spring-core              ← 容器地基
 # │   ├── spring-context           ← @Configuration/@Component/事件(第 2 节那个容器)
@@ -1370,13 +1372,13 @@ Starter 是一组协调好的依赖：
 ```xml
 <dependency>
     <groupId>org.springframework.boot</groupId>
-    <artifactId>spring-boot-starter-web</artifactId>
+    <artifactId>spring-boot-starter-webmvc</artifactId>
 </dependency>
 ```
 
 常用 Starter：
 
-- `spring-boot-starter-web`
+- `spring-boot-starter-webmvc`
 - `spring-boot-starter-validation`
 - `spring-boot-starter-data-jpa`
 - `spring-boot-starter-jdbc`
@@ -4589,7 +4591,7 @@ curl -s localhost:8080/actuator/startup | jq '[.timeline.events[]
 <dependencies>
     <dependency>
         <groupId>org.springframework.boot</groupId>
-        <artifactId>spring-boot-starter-web</artifactId>
+        <artifactId>spring-boot-starter-webmvc</artifactId>
     </dependency>
     <dependency>
         <groupId>org.springframework.boot</groupId>
@@ -4829,7 +4831,7 @@ curl -s localhost:8080/actuator/startup | jq '[.timeline.events[]
 **答案要点**：
 - `@Autowired`：Spring 提供，**先按类型**匹配；同类型多个候选时按字段/参数名兜底，配合 `@Qualifier` 精确指定（第 7 节）。
 - `@Resource`：JSR-250 标准（jakarta.annotation），**先按名称**（name 属性或字段名）匹配，找不到再按类型。
-- 都支持 required 语义：`@Autowired(required=false)`；`@Resource` 找不到名字且类型无候选时注入 null 需自己处理。
+- `@Resource` 没有 `required=false` 属性；默认名称未命中时通常允许类型回退，最终无候选会报错，而不是自动注入 null。显式指定 name 时不要期待类型回退。可选依赖用 `Optional<T>`、`ObjectProvider<T>` 或合适的 Spring 注入配置。
 
 **加分项**：提到 `@Inject`（JSR-330）行为类似 @Autowired；以及"单构造器可省 @Autowired"（Spring 4.3+，第 6 节）。
 
@@ -4838,10 +4840,10 @@ curl -s localhost:8080/actuator/startup | jq '[.timeline.events[]
 **答案要点**（第 9 节）：
 - singleton（默认）/ prototype / request / session。
 - **singleton 不等于 Java 全局单例**（每个容器一份，不是每个 ClassLoader/ JVM）。
-- **线程安全与作用域无关**：单例 Bean 被多线程并发调用，是否有可变实例字段才决定安全性——`private Long currentUserId` 这种请求状态字段就是事故（第 9 节串号复现）。
+- **singleton 不提供并发保护**：检查所有共享状态、依赖对象和复合操作的不变量；把 currentUserId 保存为共享请求字段会串号。
 
 **追问："那 Spring 的 Service 是线程安全的吗？"**
-答：无状态的（只有 final 依赖字段 + 方法栈内变量）就安全；有可变字段的都不是——修法是把状态移到方法参数或请求作用域对象。
+答：无请求共享状态、依赖也满足线程安全约束时，Service 容易保持线程安全。final 仅固定引用，不保证依赖对象内部安全；有可变字段也可以通过锁、原子操作或线程封闭保证安全。判断应看共享访问与同步协议，不能只数 final 字段。
 
 ### 考点 5：描述 Bean 生命周期
 
@@ -4900,7 +4902,7 @@ curl -s localhost:8080/actuator/startup | jq '[.timeline.events[]
 ### 考点 11：AOP 核心概念（用 @Transactional 举例）
 
 **答案要点**（第 22 节映射）：
-- Aspect（切面）= TransactionInterceptor；Pointcut（切点）= "@Transactional 标注的 public 方法"；Advice（通知）= Around（开事务→proceed→提交/回滚）；Join Point = 方法执行时刻；Proxy = 容器注入的代理对象。
+- 事务 Advisor 以事务属性来源选择可拦截的方法，TransactionInterceptor 执行环绕逻辑（开事务→proceed→提交/回滚）；Join Point 是方法执行，Proxy 是调用入口。public 方法适合作为稳定的业务事务入口；Spring 6+ 的类代理默认还支持 protected 和包可见方法，接口代理要求 public 接口方法，不能混为一条 public-only 规则。
 - 一句话总结：**Spring 的大量注解魔法（@Transactional/@Cacheable/@Async/@Validated）本质都是注解驱动的 AOP**。
 
 ### 考点 12：JDK 动态代理与 CGLIB 的区别
@@ -5090,6 +5092,149 @@ Filter 链 → DispatcherServlet → HandlerMapping 找方法 → HandlerAdapter
 ```
 
 每天两小时建议：30 分钟理解概念，70 分钟编码，10 分钟查看日志/SQL/指标，10 分钟写复盘。掌握 Spring 的标准不是记住注解，而是能解释对象由谁创建、调用是否经过代理、事务在哪开始结束、请求如何到达业务代码，以及故障时如何用证据定位。
+
+---
+
+# 面试深挖：容器、代理与事务边界
+
+> 2026-12-08 补充。前面的考点适合复习，本章补充「为什么、何时不成立、如何证明」。默认讨论 Spring 7 的代理式 AOP 和命令式数据库事务；响应式事务的上下文模型不同。
+
+## Spring 深挖 1：Bean 生命周期与扩展点的真正顺序
+
+**结论**：BeanDefinition 描述如何创建对象，Bean 实例才是对象本身。修改定义与加工对象是两个阶段。
+
+```text
+解析配置/扫描组件/注册 BeanDefinition
+ → BeanFactoryPostProcessor 等修改定义
+ → 实例化 Bean（构造器依赖在此解析）
+ → 填充依赖与属性 → 相关 Aware 回调
+ → BeanPostProcessor 初始化前处理（包含 @PostConstruct 的处理）
+ → afterPropertiesSet → 自定义 init-method
+ → BeanPostProcessor 初始化后处理（常见 AOP 代理创建点）
+ → 对外提供 Bean → 容器关闭时执行受管理的销毁回调
+```
+
+这是一条理解常见流程的主线。InstantiationAwareBeanPostProcessor、提前引用和特殊基础设施 Bean 会改变部分细节；不能把代理创建永远限定为某一个固定回调。
+
+**追问：@PostConstruct 中调用本类事务方法靠谱吗？** 不应依赖。初始化阶段通常仍在操作目标对象，尚未建立可供外部调用的完整代理入口。初始化任务需事务时，可以由另一个已就绪的组件调用事务服务，或明确使用 TransactionTemplate，并定义启动失败的语义。
+
+**追问：prototype 为什么没有自动销毁？** 容器创建并交付原型对象后，通常不继续管理它的完整生命周期。资源持有者应自行关闭；singleton 中直接注入 prototype 只在注入时取一次，需要每次获取可用 ObjectProvider，但这也不能代替资源释放。
+
+## Spring 深挖 2：三级缓存为什么不是循环依赖万能药？
+
+**结论**：它在允许提前暴露的特定单例创建路径上提供早期引用，不能普遍解决构造器环、原型环或复杂代理时序问题。Boot 默认禁止循环引用。
+
+A 实例化后先登记一个早期引用工厂；A 注入 B 时触发 B 创建；B 再依赖 A，容器可以从工厂得到 A 的早期引用，并缓存起来。这个引用可能需要与最终代理保持一致，避免 B 持有原始对象而外部持有代理。
+
+**为什么放工厂？** 并非所有 Bean 都会被循环引用。延迟到确实需要早期引用时再请后处理器决定，可以避免把每个对象都提前加工；「第三级用来处理 AOP」只是简写，还要解释引用一致性与时机。
+
+构造器环不同：A 的构造器必须先拿到 B，B 的构造器又必须先拿到 A，A 尚未实例化，根本没有现成对象可提前暴露。@Lazy 可以把一次真实解析延后，但只是改变时序，不证明业务依赖合理。
+
+**验证练习**：对比两个构造器循环、两个 setter 单例循环、带事务代理的循环。分别记录 Boot 是否放行循环引用、实际注入对象的类型与引用身份，不要只观察「启动了」。最终设计优先拆分职责，或通过第三个协调服务建立单向依赖。
+
+## Spring 深挖 3：AOP 失效，要先检查哪条调用边？
+
+**结论**：注解不是自动执行器。调用是否经过支持该通知的代理入口，决定拦截逻辑是否运行。
+
+```text
+外部组件 → Spring 代理 → 通知链 → 目标方法：可拦截
+目标方法 → this.otherMethod()：目标对象内部调用，不重新进入代理
+new Service().method()：根本没有容器代理
+```
+
+JDK 代理通过接口分派；类代理通过子类覆盖可覆盖方法。private、static 方法不形成类代理的覆盖入口，final 方法不能被子类覆盖。不要把「类代理无法覆盖 final」误说成所有代理都不能调用 final 目标实现：JDK 接口代理的拦截入口在接口调用侧。
+
+事务方法的可见性也有版本和代理类型前提：Spring 6+ 类代理默认支持 protected/包可见方法；接口代理要求 public 接口方法。团队仍可约定 public 服务入口来减少歧义。
+
+**追问：@Async + @Transactional 可以一起贴吗？** 必须分析通知顺序及事务最终在哪个线程开启。更清晰的设计是「异步入口组件 → 独立事务服务组件」，让事务在实际执行数据库操作的线程建立；不要把调用线程的连接传过去。
+
+验证依据：[Proxying Mechanisms](https://docs.spring.io/spring-framework/reference/core/aop/proxying.html) 与 [Transactional 方法语义](https://docs.spring.io/spring-framework/reference/data-access/transaction/declarative/annotations.html)。
+
+## Spring 深挖 4：为什么 catch 了异常还是 UnexpectedRollbackException？
+
+**结论**：共享一个物理事务时，内层已经把事务标记 rollback-only，外层 catch 不能把它重新变成可提交状态。
+
+```text
+OrderService.outer() REQUIRED：开启物理事务 T
+ → 调用另一个 Bean 的 inner() REQUIRED：加入 T
+ → inner 抛运行时异常：内层事务拦截器把 T 标记为 rollback-only
+ → outer catch 后继续执行，表面正常返回
+ → 外层提交时发现 T 只能回滚 → UnexpectedRollbackException
+```
+
+这里要区分「在同一个方法内部 catch，异常根本没有越过事务拦截器」与「异常先经过内层代理，再被外层 catch」。两种代码看起来都 catch 了异常，事务结果却可能不同。数据库或 JPA 提供者自身也可能把事务置于不可提交状态，不能只靠 Spring 异常类别判断。
+
+**修复**：如果业务本来要求原子失败，就让异常继续传播；如果确实允许独立成功，重新设计事务边界，评估 REQUIRES_NEW 或业务拆分；不要为了消除异常而吞掉真实失败。
+
+**验证**：使用两个真实 Spring Bean 和数据库，调用外层后在新的事务中查询最终数据，同时断言对外异常。只 mock Repository 无法证明物理提交和回滚行为。
+
+## Spring 深挖 5：REQUIRED、REQUIRES_NEW、NESTED 差在哪里？
+
+| 行为 | 物理资源/回滚边界 | 容易忽略的代价 |
+|---|---|---|
+| REQUIRED | 通常加入同一个物理事务 | 内层 rollback-only 影响外层 |
+| REQUIRES_NEW | 挂起外层，独立物理事务 | 通常需要额外连接；不自动避开外层行锁 |
+| NESTED | 支持时使用同一事务中的保存点 | 依赖事务管理器、驱动；不是独立提交 |
+
+NESTED 内层回滚到保存点后，外层可以按规则继续；但外层最终回滚，内层修改也不会保留。JDBC 保存点能力不能直接等同于 JPA 持久化上下文的完整回退能力。
+
+**连接池推演**：N 个并发外层事务各持有一条连接，再同时申请 REQUIRES_NEW 的连接。若连接池只有 N 条，所有线程都可能等连接直到超时。池大小与嵌套层数、并发上限、事务耗时都有关，不能看到超时就无限加池。
+
+**锁推演**：外层修改记录 X 后持有锁，内层新事务又修改 X。外层等待内层结束，内层等待外层释放锁；增加数据库连接也不能解决这个依赖环。
+
+**追问：NESTED 更轻所以全用它？** 不行。先明确业务要「保存点局部撤销」还是「独立审计提交」，再核对所用事务管理器的能力。[事务传播官方说明](https://docs.spring.io/spring-framework/reference/data-access/transaction/declarative/tx-propagation.html)。
+
+## Spring 深挖 6：隔离级别能解决所有并发修改吗？
+
+不能。事务隔离由数据库实现，Spring 负责提出要求；不同数据库对同名隔离级别、快照读和锁定读的实现不同。不要把 MySQL 的默认隔离级别说成所有数据库的默认，也不要把 readOnly 当作禁止写入的权限控制。
+
+例如两个请求读取库存 1，都判断充足，再各自扣减并覆盖写回。仅加 @Transactional 不一定阻止这种业务竞争。可按场景选择：
+
+```sql
+UPDATE inventory
+SET stock = stock - 1
+WHERE sku_id = ? AND stock > 0;
+-- 根据受影响行数判断是否成功；仍需把后续订单写入纳入正确事务。
+```
+
+乐观锁则通过 version 条件识别冲突。冲突后不能盲目重复整段包含发邮件、扣外部余额的逻辑；只有具备幂等性或明确补偿协议的操作才适合重试。
+
+**追问：事务 timeout 到点会强制停止 Java 线程吗？** 不会。它通常由事务资源或后续数据库操作检查/执行，具体依赖管理器和驱动；HTTP 调用、CPU 循环及连接获取还需要各自的超时与取消策略。
+
+## Spring 深挖 7：提交后事件与 Outbox 的可靠性差在哪？
+
+`@TransactionalEventListener(AFTER_COMMIT)` 能把监听动作放在提交之后，但事件默认仍是进程内的。数据库提交后、监听动作执行前进程崩溃，通知可能永久丢失；它不自动变成可靠消息队列。
+
+此外，AFTER_COMMIT 阶段可能仍能访问事务资源，但不能指望原事务再次提交监听器中的写入。确有数据库写入需求，应使用明确的新事务边界，并认识到这仍未解决进程崩溃缺口。
+
+Outbox 把业务记录和「待发布事件」写入同一个本地事务。发布器读取已提交事件并发送消息，再更新发布状态。发送成功但状态更新前崩溃会重复发送，因此消费者必须按事件 id 做去重，并让去重记录与业务效果在同一个事务中落地。
+
+```text
+业务事务：创建订单 + 插入 outbox(event_id, payload)
+发布器：读取待发 → 发送 → 标记（失败可重试）
+消费者事务：以 event_id 唯一约束去重 + 修改业务数据
+```
+
+**追问：这样就是恰好一次吗？** 传输仍可能重复；这里通常实现可重试传输加业务幂等。还要考虑事件顺序、毒消息、重试上限、人工补偿和积压观测。
+
+## Spring 深挖 8：容器发布对象和业务线程安全有什么关系？
+
+容器管理单例的创建与发布，不负责把 Bean 中每一个业务操作变成原子操作。`ConcurrentHashMap` 保证单个方法的并发语义，不保证 `containsKey → put → 发通知` 的整体业务原子性；final 字段也只固定依赖引用。
+
+常见跨请求状态应放在方法参数、局部对象或带隔离语义的存储中。确需共享缓存时，写清楚所有权、原子更新规则、过期策略、容量与可接受的一致性。线程安全集合之外仍要考虑缓存穿透和缓存与数据库双写失败。
+
+**ThreadLocal 追问**：在线程池中不清理会把上个请求的数据留给下个任务。上下文装饰器要在 finally 中恢复之前的上下文；嵌套执行或 CallerRunsPolicy 下只 remove，可能把调用者原有上下文一起删掉。事务上下文涉及资源所有权，不可照搬 MDC 的值复制方案。
+
+## Spring 深挖 9：如何设计真正能证明框架行为的测试？
+
+1. 纯业务规则用普通对象单元测试，减少容器启动。
+2. 代理与生命周期行为必须取得容器中的 Bean 再调用，自己 new 无法验证 AOP。
+3. 事务、锁与约束用真实数据库或对应数据库容器，断言最终持久化结果。
+4. 测试方法本身的 @Transactional 可能掩盖服务未开启事务的问题；至少有一组从无事务调用者进入服务的测试。
+5. 随机端口的真实 HTTP 请求在服务器线程执行，不会参加测试线程的事务；测试回滚不自动清理这些写入。
+6. 并发测试使用屏障或锁存器构造时序，并设置测试超时；Thread.sleep 不能证明竞争已经发生。
+
+**面试表达**：先给出 Spring 的默认机制，再指出数据库、代理类型与线程边界的前提，最后说明验证方式。不要用「注解加了就生效」代替调用链分析。
 
 ---
 

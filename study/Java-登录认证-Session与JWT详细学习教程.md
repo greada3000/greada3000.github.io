@@ -1,5 +1,8 @@
 # Java 登录认证：Session 与 JWT 详细学习教程
 
+> **2026-12-08 合并修订**：融合原 JWT 与 Web 认证教程，统一认证基础与 Token 生命周期，保留短信、扫码、SSO、TOTP、Passkey 和商城认证设计。
+
+
 > 适合人群：已掌握 Java、Spring Boot、Spring MVC、HTTP 和数据库基础。  
 > 学习目标：理解身份认证完整链路，能安全实现 Session 或 JWT 登录，并正确处理 Cookie、CSRF、刷新、撤销、注销和权限。  
 > 安全基准：参考 JWT RFC、OWASP Cheat Sheets 与现代 Spring Security。安全配置应随框架和浏览器版本复核。  
@@ -4395,6 +4398,904 @@ CREATE TABLE refresh_sessions (
 
 ---
 
+# 二十六、多种登录方式与二次认证
+
+> 本章从原 JWT 与 Web 认证文档整合。通用 Cookie、Session、JWT、刷新和撤销机制使用前文，不再重复实现一套自定义 JWT Filter。以下旧 Spring Security 6 示例需按依赖版本编译验证；主线资源服务器仍优先使用框架验证器。
+
+## 2. 短信验证码登录
+
+### 2.1 流程设计
+
+```mermaid
+flowchart TD
+    A[输入手机号] --> B{人机校验通过?}
+    B -->|否| X[拒绝]
+    B -->|是| C{手机号 / IP / 设备频控通过?}
+    C -->|否| X
+    C -->|是| D[生成随机验证码]
+    D --> E[(Redis<br/>验证码 + TTL + 错误次数)]
+    D --> F[短信服务商发送]
+    G[提交手机号 + 验证码] --> H{Lua 原子校验}
+    E --> H
+    H -->|错误 / 过期| X
+    H -->|成功并删除| I[查找或创建用户]
+    I --> J[执行风控 / MFA]
+    J --> K[签发会话]
+```
+
+### 2.2 发送端：频控（防短信轰炸，成本杀手）
+
+```java
+public void sendCode(String mobile) {
+    // ① 60 秒内只能发 1 条（Lua 保证判断+写入原子性）
+    Boolean ok = redis.execute(SEND_LIMIT_SCRIPT, List.of("sms:limit:" + mobile));
+    if (!ok) throw new BizException("发送太频繁，请 1 分钟后再试");
+    // ② 每日上限 10 条
+    // 计数与首次设置 TTL 必须在一个 Lua 脚本中执行；见本章后续原子计数模板。
+    Long cnt = redis.execute(ATOMIC_COUNTER_SCRIPT,
+            List.of("sms:cnt:" + mobile + ":" + today()), "86400");
+    if (cnt > 10) throw new BizException("今日发送次数已达上限");
+
+    String code = String.format("%06d", new SecureRandom().nextInt(1_000_000));
+    redis.opsForValue().set("sms:code:" + mobile, code, 5, TimeUnit.MINUTES);
+    smsClient.send(mobile, "您的验证码是 " + code + "，5 分钟内有效");
+}
+```
+
+### 2.3 校验端：Lua 原子"校验 + 删除"（防重放）
+
+```lua
+-- KEYS[1]=验证码 key，KEYS[2]=尝试次数 key；ARGV[1]=待校验值
+-- Cluster 中两 key 必须使用同一 hash tag，并绑定手机号/用途/本次 challenge。
+local code = redis.call('GET', KEYS[1])
+local ttl = redis.call('PTTL', KEYS[1])
+if not code or ttl <= 0 then return -2 end
+local attempts = tonumber(redis.call('GET', KEYS[2]) or '0')
+if attempts >= 5 then
+    redis.call('DEL', KEYS[1], KEYS[2])
+    return -1
+end
+if code ~= ARGV[1] then
+    local failures = redis.call('INCR', KEYS[2])
+    redis.call('PEXPIRE', KEYS[2], ttl) -- 不重新延长验证码有效期
+    if failures >= 5 then
+        redis.call('DEL', KEYS[1], KEYS[2])
+        return -1
+    end
+    return 0
+end
+redis.call('DEL', KEYS[1], KEYS[2]) -- 校验成功后同时消费与清理
+return 1
+```
+
+### 2.4 安全要点
+- 验证码**一次性**：用后即删，杜绝 5 分钟内重复使用（重放）；
+- 错误次数限制（≥5 次作废），防暴力枚举 6 位码；
+- 发送前置人机校验 + 频控，防短信轰炸（一条短信几分钱，这是真金白银的防线）；
+- 手机号属于个人信息：日志脱敏（`138****5678`）。
+
+## 3. OAuth2 第三方登录（微信 / GitHub）
+
+严格来说，OAuth 2.0 是“授权”框架，不等于登录协议；支持身份层时优先使用 OpenID Connect（OIDC），并以 ID Token 的 `iss + sub` 识别用户。GitHub 等非 OIDC 提供方通常通过 OAuth Access Token 调用用户信息 API，再用提供方返回的稳定用户 ID 建立本地绑定。
+
+### 3.1 授权码模式完整流程
+
+```mermaid
+sequenceDiagram
+    participant B as 浏览器
+    participant C as 你的客户端 / 后端
+    participant A as 授权服务器
+    participant API as 第三方用户信息 API
+    B->>C: 点击第三方登录
+    C->>C: 生成 state、code_verifier<br/>保存本次事务
+    C-->>B: 302 到授权端<br/>state + code_challenge(S256)
+    B->>A: 登录并确认授权
+    A-->>B: 302 callback?code=...&state=...
+    B->>C: 携带 code 与 state
+    C->>C: 一次性校验 state
+    C->>A: code + code_verifier + redirect_uri<br/>机密客户端再做客户端认证
+    A-->>C: 第三方 access token / OIDC tokens
+    C->>API: 用第三方 access token 查询资料
+    API-->>C: provider subject / 昵称 / 头像
+    C->>C: 查绑定、创建或合并本地账号
+    C-->>B: 签发本系统会话
+```
+
+### 3.2 每一步的安全要点（面试重点）
+
+| 元素 | 作用 | 防什么 |
+|---|---|---|
+| **state** | 绑定发起浏览器与回调事务，一次性校验 | 登录 CSRF、请求串线 |
+| **PKCE** | `code_verifier` 只由发起客户端持有，授权端校验其 S256 challenge | 授权码拦截与注入 |
+| **code** | 一次性、短时有效，并绑定 client 与 redirect URI | code 长期重放 |
+| **client_secret / 私钥** | 机密客户端认证凭据，只存在后端 | 冒充你的客户端换 token |
+| **redirect_uri** | 必须与第三方注册的完全一致 | 授权码被劫持到攻击者站点 |
+
+按 OAuth 2.0 Security BCP（RFC 9700），公共客户端必须使用 PKCE；机密客户端也推荐使用。重定向 URI 应做精确匹配，不能提供任意跳转的 open redirector。
+
+### 3.3 代码骨架
+
+```java
+public LocalTokenPair githubCallback(String code, String state) {
+    // 发起阶段保存：state -> {codeVerifier, redirectUri, browserBinding}，TTL 5 分钟
+    String key = "oauth:txn:" + state;
+    String json = redis.opsForValue().getAndDelete(key); // 一次性消费，防回调重放
+    if (json == null) {
+        throw new OAuth2AuthenticationException("invalid_state");
+    }
+    OAuthTransaction tx = objectMapper.readValue(json, OAuthTransaction.class);
+
+    // code 换 token：PKCE verifier、redirect_uri 必须与发起阶段完全一致
+    ProviderToken token = github.exchangeCode(
+            code, tx.codeVerifier(), tx.redirectUri(), clientCredentials);
+
+    ProviderProfile profile = github.loadProfile(token.accessToken());
+    String providerSubject = profile.id();
+
+    // 绑定表唯一键：(provider, provider_subject)
+    User user = oauthBindService.findOrCreate(
+            "GITHUB", providerSubject, profile);
+
+    // 第三方 token 只用于第三方 API，不直接当成本系统 access token
+    return localSessionService.issue(user.getId());
+}
+```
+
+### 3.4 账号绑定策略（真实系统必考的设计点）
+
+- 绑定表：`user_oauth(provider, open_id, user_id)`，一个账号可绑多个第三方；
+- 微信多应用（公众号+小程序+APP）用 **unionid** 识别同一用户，openid 只在单应用内唯一；
+- 首次登录可创建受限账号并引导补充手机号；**不能仅凭第三方返回的同邮箱/手机号自动合并账号**。合并前必须确认属性已由可信提供方验证，并要求用户对现有账号重新认证，防止账号接管与手机号回收问题。
+
+### 3.5 OAuth2 四种授权模式（了解 + 面试）
+
+| 模式 | 场景 | 现状 |
+|---|---|---|
+| **授权码 + PKCE** | Web、SPA、移动端 | ✓ 默认首选；公共客户端必须使用 |
+| 仅授权码，无 PKCE | 受控的机密客户端存量系统 | △ 新设计也建议加 PKCE |
+| 隐式模式 | 纯前端从 URL 片段拿 token | ✗ 不应使用 |
+| 密码模式 | 用户把密码交给 OAuth 客户端 | ✗ 不应使用 |
+| 客户端凭证模式 | **服务间调用**（无用户参与） | ✓ 微服务常用 |
+
+## 4. 扫码登录（网页版微信模式）
+
+### 4.1 角色与时序
+
+```mermaid
+sequenceDiagram
+    participant P as PC 浏览器
+    participant S as 认证服务
+    participant R as Redis
+    participant M as 已登录手机 APP
+    P->>S: 创建二维码会话
+    S->>R: qr:{id}=WAITING，TTL 120s
+    S-->>P: 二维码内容 = 随机 id + 绑定信息
+    P->>S: SSE / 轮询状态
+    M->>S: 扫码 id + APP access token
+    S->>R: WAITING → SCANNED，绑定 userId
+    S-->>P: SCANNED，提示等待手机确认
+    M->>S: 用户确认登录
+    S->>R: SCANNED → CONFIRMED<br/>生成一次性 exchange code
+    S-->>P: CONFIRMED + code
+    P->>S: POST code 换本机新会话
+    S->>R: 原子消费 code
+    S-->>P: PC 专属双 Token / Session
+```
+
+### 4.2 Redis 结构与状态机
+
+```text
+qr:{uuid} = {"status":"WAITING"}                    # 生成后，TTL 120s
+qr:{uuid} = {"status":"SCANNED","userId":1001}      # APP 扫码
+qr:{uuid} = {"status":"CONFIRMED","code":"a1b2c3"}  # APP 确认
+tmpcode:{a1b2c3} = 1001                             # TTL 60s，一次性
+```
+
+```mermaid
+stateDiagram-v2
+    [*] --> WAITING: 创建二维码
+    WAITING --> SCANNED: 已登录 APP 扫码
+    SCANNED --> CONFIRMED: 用户在手机确认
+    CONFIRMED --> CONSUMED: PC 原子消费 code
+    WAITING --> EXPIRED: TTL 到期
+    SCANNED --> EXPIRED: TTL 到期
+    CONFIRMED --> EXPIRED: code 到期
+    CONSUMED --> [*]
+    EXPIRED --> [*]
+```
+
+### 4.3 为什么经过一次性 code，而不直接在轮询里返回 token？
+
+短效一次性 code 把浏览器事务与最终会话签发分开，并在兑换时校验发起方绑定。但 GET 响应体并不会天然进入浏览器历史，POST 也不会天然免于日志或缓存。状态和兑换接口都应使用 TLS、Cache-Control: no-store、日志脱敏及请求级授权；仅改变 HTTP 方法并不能保护凭证。
+
+### 4.4 安全要点
+- uuid / code 用 `SecureRandom`（≥128bit 随机），短有效期 + 一次性；
+- 扫码、确认接口**必须校验 APP 端登录态**（JWT），否则任何人扫了都能登录；
+- 确认页向用户展示登录地点/设备信息，防"偷扫"；
+- 轮询可升级为 WebSocket / SSE，降低服务端空轮询压力。
+
+## 5. SSO 单点登录
+
+目标：一次登录，访问公司所有系统（OA、邮箱、CRM…）都免登录。
+
+### 5.1 两个层次
+
+- **同顶级域名**（oa.example.com / mail.example.com）：认证中心把 Cookie 种在 `.example.com`，天然共享，简单；
+- **跨域名**：Cookie 带不过去 → 需要**票据中转**，经典方案 CAS，现代方案 OIDC（OAuth2 + JWT）。
+
+### 5.2 CAS 流程（理解 SSO 的钥匙）
+
+```mermaid
+sequenceDiagram
+    participant U as 浏览器
+    participant A as 子系统 A
+    participant S as 认证中心
+    participant B as 子系统 B
+    U->>A: 访问受保护资源
+    A-->>U: 302 到认证中心，携带 A 回调地址
+    U->>S: 登录
+    S-->>U: 设置认证中心 TGC Cookie<br/>302 回 A?ticket=ST-1
+    U->>A: ticket=ST-1
+    A->>S: 后端校验一次性 ticket
+    S-->>A: 用户身份
+    A-->>U: 建立 A 的局部会话
+    U->>B: 首次访问 B
+    B-->>U: 302 到认证中心
+    U->>S: 自动携带 TGC Cookie
+    S-->>U: 无需输密码，302 回 B?ticket=ST-2
+    U->>B: ticket=ST-2
+    B->>S: 后端校验 ticket
+    B-->>U: 建立 B 的局部会话
+```
+
+三个核心对象：
+- **TGC**（认证中心 Cookie）：全局会话，是"免登录"的关键；
+- **ticket（ST）**：一次性票据，子系统拿它向认证中心换用户信息；
+- 局部会话：各子系统自己的 Session/JWT。
+
+登出：认证中心销毁 TGC，并逐个通知子系统销毁局部会话（单点登出 SLO），否则"登出了 A，B 还活着"。
+
+### 5.3 JWT 时代的 SSO 变体（微服务主流）
+
+现代浏览器 SSO 通常使用 **OpenID Connect Authorization Code + PKCE**：各子系统重定向到统一身份提供方，后端用 code 换取 ID Token 与 Access Token，再建立自己的局部会话。ID Token 证明“用户在客户端完成了认证”，Access Token 用于调用资源 API；两者 `aud`、用途和校验规则不同，不能互换。注销还需设计身份提供方会话、各子系统局部会话和 token 的协同失效。
+
+## 6. 手机号一键登录（本机号码认证）
+
+APP 内"一键登录"（三大运营商能力，微信小程序对应 `getPhoneNumber`）：
+
+```
+① APP 启动 → 运营商 SDK 预取号：本机 SIM 手机号掩码（138****5678）
+② 用户点击"本机号码一键登录"
+③ SDK 向运营商换取一次性授权 token
+④ 你的后端拿 token 调运营商接口 → 换出真实手机号
+⑤ 查/建账号 → 签发本系统 JWT
+```
+
+优点：免密、体验最好、手机号真实可靠；前提：用户手机插着 SIM 卡、走运营商蜂窝网络（或 WiFi 辅助取号）。
+
+## 7. MFA 两步验证（TOTP 动态口令）
+
+"密码（你知道的）+ 动态码（你持有的）"，第二因子大幅提升安全性。TOTP = RFC 6238，即 Google Authenticator 的原理。
+
+### 7.1 原理
+
+```
+绑定：服务端生成随机密钥 K（一次性），转成 otpauth:// 二维码，用户用 APP 扫码保存 K
+使用：动态码 = TOTP(K, 当前时间窗口)
+      服务端和验证器 APP 各自独立计算：counter = floor(unix_timestamp / 30s)
+      同一个 K、同一个 30 秒 → 算出同一个 6 位数字
+```
+
+### 7.2 实现（dev.samstevens.totp 库）
+
+```java
+// 绑定：生成密钥与二维码
+String secret = new DefaultSecretGenerator().generate();      // 用 KMS 信封加密后存储
+String qrUri = new QrData.Builder().label("myapp:zhangsan")
+        .secret(secret).issuer("MyApp").build().getUri();     // 前端渲染二维码
+
+// 登录第二步：校验 6 位动态码（容忍 ±1 个 30s 时钟窗口）
+CodeVerifier verifier = new DefaultCodeVerifier(
+        new DefaultCodeGenerator(), new SystemTimeProvider());
+boolean ok = verifier.isValidCode(savedSecret, input6Digits);
+```
+
+防重放：同一个时间窗口的码只能用一次 → Redis 记 `mfa:used:{userId}:{counter}`，命中即拒绝。
+
+TOTP secret 能生成未来所有验证码，不能像密码那样做不可逆哈希；应使用 KMS/密钥服务信封加密、严格限制解密权限。绑定时先要求近期重新认证，用户成功输入一次 TOTP 后再激活。恢复码使用强随机值、每个只能用一次，服务端只保存 hash。
+
+## 8. Passkey / WebAuthn（抗钓鱼公钥认证）
+
+Passkey 基于 WebAuthn：私钥留在设备或凭据提供商中，服务端只保存公钥。凭据绑定 Relying Party ID 与 Origin，能抵抗传统密码钓鱼，并避免服务端密码库泄露后被离线破解。
+
+### 8.1 注册与登录流程
+
+```mermaid
+sequenceDiagram
+    participant B as 浏览器
+    participant S as 服务端 / RP
+    participant A as 认证器<br/>设备 / 安全密钥
+    B->>S: 请求注册 options（用户已完成近期认证）
+    S-->>B: challenge + rpId + user + policy
+    B->>A: navigator.credentials.create(options)
+    A->>A: 用户验证并生成密钥对
+    A-->>B: credentialId + publicKey + attestation
+    B->>S: 提交注册响应
+    S->>S: 校验 challenge、origin、rpIdHash、签名并保存公钥
+    Note over B,S: 后续登录
+    B->>S: 请求认证 options
+    S-->>B: 新的一次性 challenge
+    B->>A: navigator.credentials.get(options)
+    A-->>B: assertion + signature
+    B->>S: 提交 assertion
+    S->>S: 校验 challenge、origin、rpIdHash、签名、用户验证
+    S-->>B: 建立本系统会话
+```
+
+### 8.2 Spring Security 配置骨架
+
+Spring Security 6.5+ 提供 WebAuthn/Passkey 支持：
+
+```xml
+<dependency>
+    <groupId>org.springframework.security</groupId>
+    <artifactId>spring-security-webauthn</artifactId>
+</dependency>
+```
+
+```java
+@Bean
+SecurityFilterChain passkeySecurity(HttpSecurity http) throws Exception {
+    return http
+            .formLogin(Customizer.withDefaults())
+            .webAuthn(webAuthn -> webAuthn
+                    .rpId("example.com")
+                    .allowedOrigins("https://example.com"))
+            .authorizeHttpRequests(auth -> auth
+                    .requestMatchers("/webauthn/**").authenticated()
+                    .anyRequest().permitAll())
+            .build();
+}
+```
+
+生产系统还要使用 JDBC/自定义仓库持久化凭据，并设计凭据昵称、最后使用时间、撤销、丢失设备恢复和多凭据管理。
+
+### 8.3 设计要点
+
+- `challenge` 必须高熵、短效、一次性并绑定本次浏览器事务；
+- 严格校验 Origin 与 RP ID，不能仅验证签名；
+- 注册新 Passkey 属于高风险操作，要求已有会话近期重新认证或使用现有强因子；
+- 支持用户登记多个 Passkey，避免单设备丢失导致账号永久不可恢复；
+- 同步型 Passkey 与设备绑定型凭据的安全属性不同，应按业务风险决定是否要求 attestation；
+- Passkey 解决认证，不替代授权、会话撤销、审计和异常行为检测。
+
+---
+
+# 二十七、认证系统设计方法与商城业务实战
+
+本部分回答“拿到需求后怎样设计”，而不是继续堆 API。认证系统的设计对象不是一个 `/login` 接口，而是完整的身份生命周期：注册、登录、升阶认证、授权、刷新、设备管理、找回、注销、风控、审计与密钥轮换。
+
+## 1. 七步设计法
+
+```mermaid
+flowchart LR
+    A[1. 业务与风险分级] --> B[2. 资产、主体与信任边界]
+    B --> C[3. 认证强度与登录方式]
+    C --> D[4. 会话与 Token 生命周期]
+    D --> E[5. 授权与数据边界]
+    E --> F[6. 失败、恢复与审计]
+    F --> G[7. 测试、监控与演练]
+```
+
+### 1.1 业务与风险分级
+
+先列业务动作，而不是先争论 Session 还是 JWT：
+
+| 动作 | 资产价值 | 示例认证要求 | 示例授权要求 |
+|---|---|---|---|
+| 浏览公开商品 | 低 | 匿名 | 无 |
+| 查看自己的订单 | 中 | 已登录 | `order.user_id == 当前用户` |
+| 修改收货地址 | 中高 | 已登录，必要时近期认证 | 只能改自己的地址 |
+| 修改密码 / 绑定手机 | 高 | 重新输入密码或 MFA | 当前账号 |
+| 提现 / 大额支付 | 很高 | MFA + 风险校验 + 交易确认 | 余额、限额与风控共同决策 |
+| 管理后台批量导出 | 很高 | 企业 SSO + MFA | 管理员角色 + 数据范围 + 审计 |
+
+这一步的产物是“认证保障等级”和允许的失败方式。例如商品页面可匿名降级，提现在认证依赖不可用时必须拒绝，不能 fail-open。
+
+### 1.2 主体、凭证与会话分开建模
+
+- **主体（Principal）**：人、服务账号、设备或外部合作方。
+- **身份（Identity）**：手机号、用户名、GitHub subject、企业员工号，是主体的登录入口。
+- **凭证（Credential）**：密码 hash、Passkey 公钥、TOTP secret、客户端私钥。
+- **会话（Session）**：一次设备登录的可撤销生命周期。
+- **令牌（Token）**：会话或授权的短期证明，不等于用户本身。
+
+把这些对象混成一张 `user` 表，会导致账号绑定、换手机号、多设备下线和企业 SSO 很难演进。
+
+## 2. 信任边界与威胁建模
+
+```mermaid
+flowchart LR
+    U[不可信浏览器 / APP] -->|TLS| E[边缘网关 / BFF]
+    E --> A[认证服务]
+    E --> API[业务 API]
+    A --> DB[(用户与会话数据库)]
+    A --> R[(Redis 临时状态 / 撤销)]
+    A --> K[KMS / 签名密钥]
+    A --> IDP[外部 OIDC / 短信服务商]
+    API --> BDB[(业务数据库)]
+    subgraph 受控服务网络
+      E
+      A
+      API
+      DB
+      R
+      K
+      BDB
+    end
+```
+
+设计时对每条跨边界数据流问六个问题：
+
+1. 谁可以发起？来源能否伪造？
+2. 传输是否机密、完整、抗重放？
+3. 接收方验证了哪些字段，哪些只是“相信客户端说的”？
+4. 凭证泄露后的爆炸半径与有效时间多大？
+5. 失败时是拒绝、降级还是重试？
+6. 事后能否通过日志回答“谁、何时、从哪里、做了什么”？
+
+### 2.1 常见威胁 → 控制措施
+
+| 威胁 | 典型路径 | 关键控制 |
+|---|---|---|
+| 凭证填充 | 使用其他网站泄露的账号密码批量尝试 | IP/账号/设备多维限流、MFA、泄露密码检测、异常登录通知 |
+| 用户枚举 | 登录、注册、找回接口返回不同错误 | 统一外部提示与相近耗时，详细原因仅写内部审计 |
+| Session Fixation | 攻击者预先固定 sessionId | 登录成功后更换 Session ID |
+| CSRF | 浏览器自动携带 Cookie 发起危险请求 | SameSite、CSRF Token、Origin 校验、危险操作二次确认 |
+| XSS 窃取 Token | 注入脚本读取 localStorage | HttpOnly Cookie、CSP、输出编码、依赖治理 |
+| JWT 替换 | 把别的系统或别的 token 类型拿来使用 | 校验 alg、iss、aud、typ、用途与 key |
+| Refresh 重放 | 窃取长效 refresh token 后反复换新 | 旋转、token family、重放检测、设备会话撤销 |
+| IDOR / BOLA | 改 URL 中的订单 ID 读取他人数据 | 服务端对象归属校验，绝不只校验“已登录” |
+| 伪造内部头 | 绕过网关直连服务，提交 X-User-Id | 网关删外部头、网络隔离、mTLS/内部签名 |
+| 密钥泄露 | 仓库、镜像、日志中出现密钥 | KMS、最小权限、轮换、secret scanning、应急吊销 |
+
+## 3. 把登录设计成状态机
+
+```mermaid
+stateDiagram-v2
+    [*] --> ANONYMOUS
+    ANONYMOUS --> PRIMARY_VERIFIED: 密码 / 短信 / OIDC 成功
+    PRIMARY_VERIFIED --> MFA_PENDING: 风险或策略要求 MFA
+    PRIMARY_VERIFIED --> AUTHENTICATED: 无需 MFA
+    MFA_PENDING --> AUTHENTICATED: 第二因子通过
+    MFA_PENDING --> LOCKED: 多次失败
+    AUTHENTICATED --> STEP_UP_REQUIRED: 执行高风险操作
+    STEP_UP_REQUIRED --> AUTHENTICATED: 近期重新认证成功
+    AUTHENTICATED --> REFRESHING: access 到期
+    REFRESHING --> AUTHENTICATED: refresh 旋转成功
+    REFRESHING --> REVOKED: 重放 / 会话失效
+    AUTHENTICATED --> REVOKED: 注销 / 踢人 / 改密码
+    AUTHENTICATED --> EXPIRED: 绝对有效期到期
+    REVOKED --> [*]
+    EXPIRED --> [*]
+    LOCKED --> ANONYMOUS: 解锁 / 恢复
+```
+
+状态机带来三个好处：
+
+- 不会在只验证密码后就错误签发“已完成 MFA”的 token；
+- 每条转换都有前置条件、有效期、重试上限和审计事件；
+- 前端能拿到稳定的业务状态码，如 `MFA_REQUIRED`、`SESSION_REVOKED`，而不是解析错误文案。
+
+建议统一错误契约：
+
+```json
+{
+  "code": "AUTH_MFA_REQUIRED",
+  "message": "需要额外验证",
+  "traceId": "01J...",
+  "nextAction": "TOTP"
+}
+```
+
+外部消息避免泄露账号是否存在；`traceId` 用于关联内部审计，但响应中不返回堆栈、SQL、密钥或 token。
+
+## 4. 数据模型：用户、身份、会话、权限分离
+
+```sql
+CREATE TABLE auth_user (
+    id              BIGINT PRIMARY KEY,
+    status          VARCHAR(20) NOT NULL,
+    session_version BIGINT NOT NULL DEFAULT 0,
+    created_at      TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)
+);
+
+CREATE TABLE auth_identity (
+    id               BIGINT PRIMARY KEY,
+    user_id          BIGINT NOT NULL,
+    provider         VARCHAR(32) NOT NULL COMMENT 'PASSWORD/PHONE/GITHUB/OIDC',
+    provider_subject VARCHAR(191) NOT NULL,
+    password_hash    VARCHAR(255) NULL,
+    verified_at      TIMESTAMP(6) NULL,
+    UNIQUE KEY uk_provider_subject (provider, provider_subject),
+    KEY idx_identity_user (user_id)
+);
+
+CREATE TABLE auth_session (
+    id                  BINARY(16) PRIMARY KEY,
+    user_id             BIGINT NOT NULL,
+    token_family_id     BINARY(16) NOT NULL,
+    device_id_hash      CHAR(64) NULL,
+    status              VARCHAR(20) NOT NULL,
+    auth_methods        VARCHAR(100) NOT NULL COMMENT 'pwd,totp,webauthn...',
+    created_at          TIMESTAMP(6) NOT NULL,
+    last_seen_at        TIMESTAMP(6) NOT NULL,
+    absolute_expires_at TIMESTAMP(6) NOT NULL,
+    revoked_at          TIMESTAMP(6) NULL,
+    KEY idx_session_user (user_id, status),
+    KEY idx_session_family (token_family_id)
+);
+
+CREATE TABLE auth_role (
+    id BIGINT PRIMARY KEY,
+    code VARCHAR(64) NOT NULL UNIQUE
+);
+
+CREATE TABLE auth_permission (
+    id BIGINT PRIMARY KEY,
+    code VARCHAR(128) NOT NULL UNIQUE
+);
+
+CREATE TABLE auth_user_role (
+    user_id BIGINT NOT NULL,
+    role_id BIGINT NOT NULL,
+    PRIMARY KEY (user_id, role_id)
+);
+
+CREATE TABLE auth_role_permission (
+    role_id BIGINT NOT NULL,
+    permission_id BIGINT NOT NULL,
+    PRIMARY KEY (role_id, permission_id)
+);
+```
+
+建模说明：
+
+- 手机号/邮箱应规范化并按隐私要求加密或脱敏，是否允许复用要有明确业务规则；
+- `provider_subject` 使用第三方稳定的 subject，不把昵称或邮箱当唯一身份；
+- `session_version` 用于“改密码后全端下线”；单设备下线使用 `auth_session.id`；
+- 设备指纹只能作为风险信号，不能把易变、可伪造的指纹当唯一认证因子；
+- 审计日志建议追加写、独立保留，不与可修改的业务表混用。
+
+## 5. 授权设计：RBAC 只是起点
+
+### 5.1 三层授权
+
+| 层级 | 回答的问题 | 例子 |
+|---|---|---|
+| 路由 / 功能权限 | 能否调用这个功能？ | `ROLE_ADMIN` 才能进入后台 |
+| 对象归属 | 能否操作这条数据？ | 用户只能读取自己的订单 |
+| 属性 / 环境策略 | 当前条件下是否允许？ | 同租户、工作时间、金额低于审批阈值 |
+
+RBAC 适合稳定的功能权限，ABAC 适合租户、地区、时间、金额等动态属性，ReBAC 适合“项目成员、文档协作者、组织上下级”等关系。真实系统经常组合使用。
+
+### 5.2 防止“已登录但越权”
+
+错误做法：
+
+```java
+@GetMapping("/orders/{id}")
+public Order get(@PathVariable long id) {
+    return orderRepository.findById(id).orElseThrow(); // 任意登录用户都能改 id 查看
+}
+```
+
+正确做法之一：在查询条件中带上主体与租户边界，避免“先查出来再忘记判断”：
+
+```java
+@GetMapping("/orders/{id}")
+public OrderView get(@PathVariable long id,
+                     @AuthenticationPrincipal UserPrincipal principal) {
+    return orderRepository
+            .findViewByIdAndUserIdAndTenantId(
+                    id, principal.userId(), principal.tenantId())
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+}
+```
+
+管理端可把策略封装为可测试的授权组件：
+
+```java
+@PreAuthorize("@orderAuthorization.canRefund(authentication, #orderId)")
+public void refund(long orderId) {
+    orderService.refund(orderId);
+}
+
+@Component("orderAuthorization")
+class OrderAuthorization {
+    public boolean canRefund(Authentication authentication, long orderId) {
+        UserPrincipal p = (UserPrincipal) authentication.getPrincipal();
+        return p.permissions().contains("order:refund")
+                && orderRepository.belongsToTenant(orderId, p.tenantId());
+    }
+}
+```
+
+返回 `404` 还是 `403` 要统一：对不应暴露对象存在性的接口，越权访问通常返回 `404`；后台审计仍记录真实拒绝原因。
+
+## 6. 综合业务案例：商城用户端 + 管理端
+
+### 6.1 业务规则
+
+- 普通用户：密码、短信或第三方登录；允许 5 台设备在线；可查看自己的订单。
+- 管理员：企业 OIDC 登录且必须 MFA；空闲 30 分钟、绝对 8 小时过期。
+- 修改密码：验证旧密码或恢复流程，成功后所有 token family 失效。
+- 导出客户数据：要求管理员在最近 5 分钟完成过 MFA（step-up）。
+- 异常地域登录：先创建受限会话，完成二次验证后才允许支付或改安全设置。
+
+```mermaid
+flowchart TD
+    A[登录请求] --> B[账号 / IP / 设备风险评估]
+    B --> C{主体类型}
+    C -->|普通用户| D[密码 / 短信 / OIDC]
+    C -->|管理员| E[企业 OIDC]
+    E --> F[MFA 必选]
+    D --> G{风险高?}
+    G -->|是| F
+    G -->|否| H[建立标准会话]
+    F -->|通过| H
+    F -->|失败| X[拒绝并审计]
+    H --> I{高风险操作?}
+    I -->|否| J[按 RBAC + 归属校验授权]
+    I -->|是| K{近期完成强认证?}
+    K -->|否| L[Step-up 重新认证]
+    K -->|是| J
+    L -->|通过| J
+```
+
+### 6.2 Access Token 建议声明
+
+```json
+{
+  "iss": "https://auth.example.com",
+  "sub": "1001",
+  "aud": ["shop-api"],
+  "jti": "01J...",
+  "sid": "session-uuid",
+  "ver": 7,
+  "tenant_id": "2001",
+  "roles": ["USER"],
+  "permissions": ["order:read:self"],
+  "amr": ["pwd", "totp"],
+  "auth_time": 1760000000,
+  "iat": 1760000010,
+  "exp": 1760000910
+}
+```
+
+- `sid`：定位设备会话，支持单设备下线；
+- `ver`：与用户会话版本比较，支持全端下线；
+- `amr`：记录本次认证方式；
+- `auth_time`：判断高风险操作是否需要 step-up；
+- 不放手机号、身份证、住址等业务隐私；声明越多，token 越大且越容易陈旧。
+
+第二部分代码为了突出 JWT 与旋转机制，先分别签发两个 token；生产实现应先创建 `auth_session`，再从同一个会话上下文同时签发 access/refresh，使 `sid`、`ver`、`amr`、绝对过期时间与 Refresh Token family 完全一致。
+
+### 6.3 多设备会话管理
+
+```text
+GET    /auth/sessions              查看当前用户的设备会话
+DELETE /auth/sessions/{sessionId}  踢掉指定设备
+DELETE /auth/sessions              除当前设备外全部下线
+```
+
+列表只展示经过处理的信息：设备类型、首次登录时间、最近活动时间、粗粒度地区和“当前设备”标识。不要回传 refresh token hash、完整 IP、原始设备指纹。
+
+设备上限应按事务或原子脚本执行：创建新会话时计算活跃数，超过上限则拒绝或淘汰最旧会话，并给被下线设备留下明确的撤销状态。
+
+## 7. 密钥轮换与资源服务
+
+手写 JJWT 适合学习和受控的第一方系统；需要标准 OAuth/OIDC、联合登录、客户端注册、授权同意、JWKS 和复杂登出时，优先采用成熟身份提供方或 Spring Authorization Server，不要从零实现协议服务器。
+
+### 7.1 非对称签名与 JWKS
+
+```mermaid
+sequenceDiagram
+    participant A as 认证服务
+    participant J as JWKS endpoint
+    participant R as 资源服务
+    A->>A: 使用私钥 K2 签发<br/>header.kid=K2
+    A->>J: 发布 K1、K2 公钥
+    R->>J: 拉取并缓存 JWKS
+    R->>R: 按 kid=K2 选择公钥验签
+    Note over A,J: K1 保留到所有 K1 token 过期
+    A->>J: 安全窗口后移除 K1
+```
+
+Spring Security 资源服务配置：
+
+```yaml
+spring:
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: https://auth.example.com
+```
+
+`issuer-uri` 让资源服务通过授权服务器元数据发现 JWKS，并默认校验 `iss`。仍要按 API 配置 `aud` 校验和权限映射。JWKS 拉取需要合理超时、缓存和旧 key 保留策略，不能让认证服务短暂不可达直接拖垮所有 API。
+
+### 7.2 轮换步骤
+
+1. 先生成新私钥 K2 并把公钥发布到 JWKS；
+2. 确认资源服务已能取得 K2；
+3. 新 token 改用 K2 签发，旧 token 仍由 K1 验证；
+4. 等待 K1 签发的 token 全部过期，再从 JWKS 移除 K1；
+5. 若 K1 已泄露，不能等待自然过期：立即停止签发、吊销会话或提升版本，并按事件响应流程处置。
+
+## 8. 故障与降级：认证默认 Fail-Closed
+
+| 故障 | 读取公开内容 | 普通已登录接口 | 支付 / 管理后台 |
+|---|---|---|---|
+| 认证服务不可用 | 可继续 | 未过期 JWT 可本地验签 | 高风险动作若需 step-up 则拒绝 |
+| Redis 撤销库不可用 | 不受影响 | 按风险决定短时拒绝或只读降级 | 拒绝，不能跳过撤销校验 |
+| JWKS 刷新失败 | 不受影响 | 使用仍有效的缓存公钥 | 新 `kid` 无法验证时拒绝并告警 |
+| 外部 OIDC 不可用 | 不受影响 | 现有本地会话可继续 | 新登录 / 重新认证不可用 |
+| 短信服务不可用 | 不受影响 | 已登录用户不受影响 | 提供 Passkey/TOTP/恢复码等替代因子 |
+| 系统时钟漂移 | 不受影响 | 可能误判 `exp/nbf` | NTP 告警；只允许很小 clock skew |
+
+认证失败不要返回旧权限或伪造默认用户。允许降级的通常是“是否继续展示公开或低风险内容”，不是跳过身份与授权检查。
+
+## 9. 审计、隐私与监控
+
+### 9.1 审计事件最小字段
+
+```json
+{
+  "eventType": "LOGIN_FAILED",
+  "subjectId": "1001",
+  "sessionId": "...",
+  "clientId": "shop-web",
+  "ipPrefix": "203.0.113.0/24",
+  "deviceCategory": "desktop",
+  "reasonCode": "BAD_CREDENTIALS",
+  "traceId": "01J...",
+  "occurredAt": "2026-09-28T09:30:00Z"
+}
+```
+
+对外仍统一返回“用户名或密码错误”，内部 `reasonCode` 可区分用户不存在、密码错误、账号锁定，用于风控和排障。IP、设备和地理位置属于隐私数据，应定义用途、权限、保留期和删除策略。
+
+### 9.2 指标
+
+| 指标 | 关注点 |
+|---|---|
+| 登录成功率与 P95/P99 | 认证依赖或密码哈希参数是否造成延迟异常 |
+| 各 reasonCode 失败数 | 撞库、枚举、配置错误或外部 IdP 故障 |
+| MFA 挑战与通过率 | 是否过度打扰用户，是否存在绕过 |
+| Refresh 成功 / 重放 / 失效 | token 泄露信号与客户端刷新 Bug |
+| 401 / 403 比例 | 认证过期与授权配置问题要分开看 |
+| JWKS 缓存年龄与未知 kid | 密钥轮换是否顺利 |
+| 活跃会话与撤销延迟 | 踢人、改密码是否及时生效 |
+
+日志规则：不记录密码、短信码、TOTP secret、完整 Cookie、Authorization Header、refresh token、身份证或完整手机号；JWT 最多记录不可逆指纹或 `jti`。
+
+## 10. 测试与验收
+
+### 10.1 Spring Security 授权测试
+
+测试依赖：
+
+```xml
+<dependency>
+    <groupId>org.springframework.security</groupId>
+    <artifactId>spring-security-test</artifactId>
+    <scope>test</scope>
+</dependency>
+```
+
+```java
+@WebMvcTest(OrderController.class)
+class OrderSecurityTest {
+    @Autowired MockMvc mvc;
+
+    @Test
+    void anonymousGets401() throws Exception {
+        mvc.perform(get("/orders/1001"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void ownerCanReadOrder() throws Exception {
+        var principal = new UserPrincipal(
+                42L, 7L, List.of("USER"), Set.of("order:read:self"));
+        var auth = UsernamePasswordAuthenticationToken.authenticated(
+                principal, null, List.of(new SimpleGrantedAuthority("ROLE_USER")));
+        mvc.perform(get("/orders/1001")
+                .with(authentication(auth)))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void normalUserCannotCallAdminApi() throws Exception {
+        var principal = new UserPrincipal(
+                42L, 7L, List.of("USER"), Set.of());
+        var auth = UsernamePasswordAuthenticationToken.authenticated(
+                principal, null, List.of(new SimpleGrantedAuthority("ROLE_USER")));
+        mvc.perform(delete("/admin/users/99")
+                .with(authentication(auth)))
+                .andExpect(status().isForbidden());
+    }
+}
+```
+
+`ownerCanReadOrder` 还应准备“订单属于其他用户”的数据并断言 404/403；只有路由级 200 测试无法发现 IDOR。
+
+### 10.2 Token 测试矩阵
+
+- [ ] 正常 token 可通过；篡改 Header、Payload 或 Signature 必须失败。
+- [ ] 过期、尚未生效、错误 `iss`、错误 `aud`、未知 `kid` 必须失败。
+- [ ] ID Token 不能作为 API Access Token；其他业务签发的 token 不能混用。
+- [ ] Access Token 过期后只允许用有效 Refresh Token 刷新。
+- [ ] 20 个并发请求使用同一个 Refresh Token，最多一个成功，其余触发失效/重放策略。
+- [ ] 注销、踢单设备、改密码、冻结账号分别验证正确失效范围。
+- [ ] Redis / JWKS / 外部 IdP 故障时行为符合 fail-closed 与降级矩阵。
+- [ ] Cookie 检查 `HttpOnly`、`Secure`、`SameSite`、`Path`，认证响应有 `Cache-Control: no-store`。
+- [ ] CSRF、CORS、开放重定向、用户枚举、暴力破解、IDOR 均有自动化或渗透测试。
+- [ ] 日志扫描确认没有密码、验证码和完整 token。
+
+### 10.3 设计评审模板
+
+每次新增登录方式或高风险接口，评审至少回答：
+
+1. 主体是谁，身份如何绑定，账号合并是否可能被接管？
+2. 凭证从哪里来、保存在哪里、如何轮换与撤销？
+3. 哪些客户端或网络区域被信任，信任如何被证明？
+4. token 校验哪些声明，是否可能跨服务或跨类型误用？
+5. 授权是否包含对象归属、租户与动态条件？
+6. 重放、并发、重复回调和消息重复如何处理？
+7. 依赖故障时 fail-open 还是 fail-closed，业务依据是什么？
+8. 用户如何找回账号，恢复流程是否比正常登录更弱？
+9. 如何审计、告警、吊销和完成密钥泄露演练？
+10. 有哪些自动化测试证明设计真的生效？
+
+---
+
+# 二十八、合并后的安全实现补充
+
+## 认证深挖 1：计数与 TTL 必须是一个原子边界
+
+前面的短信与登录限流片段引用下面的脚本。把 INCR 与 EXPIRE 分成两次请求，中间崩溃可能留下永久计数。固定窗口应只在首次计数时设 TTL；后续失败不不断续期。
+
+```java
+private static final org.springframework.data.redis.core.script.DefaultRedisScript<Long>
+        ATOMIC_COUNTER_SCRIPT = new org.springframework.data.redis.core.script.DefaultRedisScript<>("""
+        local n = redis.call('INCR', KEYS[1])
+        if n == 1 then
+            redis.call('EXPIRE', KEYS[1], ARGV[1])
+        end
+        return n
+        """, Long.class);
+```
+
+该模板只负责计数生命周期，不负责所有限流策略。短信发送次数、账号失败次数、IP 与设备配额需分层控制；固定窗口在边界有突发，账号硬锁定还可能被攻击者用来拒绝服务。脚本参数由服务端提供并校验，不能允许客户端控制 TTL 或 Redis key。
+
+短信发送失败后的重试也有不确定性：供应商可能已接受短信但响应丢失。保存发送请求身份、状态和挑战版本，避免反复换码导致用户拿到的码全部失效。生产中可存受保护的验证码摘要，手机号、用途和 challenge 必须共同绑定，不能让一个业务的验证码验证另一个业务。
+
+## 认证深挖 2：Refresh Rotation 与恢复流程的边界
+
+旋转需要原子地将旧凭据标为已使用并生成新凭据。合法客户端并发刷新也可能触发重用检测，应通过客户端 single-flight、服务端事务及明确的短期重放响应策略解决；不能简单取消重用检测。
+
+更换手机、关闭 MFA、重置密码、绑定第三方身份和增加 Passkey 都可能改变账号控制权，应要求合适的近期认证与审计。账号恢复如果只依赖一个更弱的短信渠道，会削弱主登录采用强因子的收益。
+
+## 认证深挖 3：OAuth 与 Passkey 示例的适用条件
+
+授权码流程使用 PKCE、绑定浏览器事务的 state、严格重定向地址校验，以及 OIDC 场景的 nonce 与 ID Token 验证。OAuth Access Token 不等于 ID Token，第三方邮箱也不应未经验证就用于自动合并本地账号。[OAuth 安全 BCP](https://www.rfc-editor.org/rfc/rfc9700.html)。
+
+Passkey 的 challenge、RP ID、Origin、签名与用户验证策略共同组成验证边界；只保存公钥并验证一条签名还不完整。复制旧框架配置骨架前，应确认所用 Spring Security 版本、依赖、凭据仓库与登录端点语义，不把示例中的 permitAll 配置当作业务授权方案。
+
+测试同时覆盖正常登录、challenge 重放、错误 origin、绑定他人账号、恢复因子失效和权限撤销。Cookie/Session/JWT 的基础机制以本文前半部分为唯一主线，不再维护原 JWT 教程的第二套过滤器实现。
+
 # 官方与安全资料
 
 - [RFC 7519: JSON Web Token](https://datatracker.ietf.org/doc/html/rfc7519)
@@ -4424,8 +5325,3 @@ JDK:            21
 □ nimbus-jose-jwt 升级 → 133节坏Token表
 → 卡片的意义: "以实际版本为准"有据可查 — 每次升级跑一遍实验, 而不是背旧结论
 ```
-
-
-
-
-

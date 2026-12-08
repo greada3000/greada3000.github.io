@@ -56,6 +56,6 @@ export default defineConfig({
     darkModeSwitchLabel: '主题', lightModeSwitchTitle: '切换到浅色主题', darkModeSwitchTitle: '切换到深色主题',
     docFooter: { prev: '上一篇', next: '下一篇' },
     lastUpdated: { text: '最后更新', formatOptions: { dateStyle: 'medium' } },
-    footer: { message: '代码、学习与值得留下的笔记。', copyright: '© Greada' },
+    footer: { message: '不愿风与群星远离', copyright: '© Greada' },
   },
 })

@@ -1,4 +1,7 @@
-# Redis 学习文档
+# Redis 详细学习教程：原理、Java 集成与生产实践
+
+> **2026-12-08 合并修订**：合并《Java Redis 详细学习教程》与《Redis 学习文档》。通用原理只讲一遍，保留版本升级与业务场景，补齐 Java 客户端、Spring 集成和工程验证；数据库协作案例归入独立专题。
+
 
 > 版本基准：Redis 7.2 / 7.4 / 8.x（兼顾 6.2）、MySQL 8.x、Java 17 + Spring Boot 3；版本状态更新至 2026-09-28。
 > 文档结构：**基础篇**（是什么、怎么用、为什么快）→ **应用场景篇**（15 个实战场景）→ **设计模式与最佳实践篇**（架构级思考）→ **Redis + MySQL 协同实践篇**（可落地的读写一致性与工程示例）。
@@ -1790,817 +1793,548 @@ flowchart TD
 
 ---
 
-# 第四部分 Redis + MySQL 协同实践篇
+# 第四部分 Java 集成与工程验证
 
-这一部分不把 Redis 和 MySQL 当成两个孤立组件，而是从业务目标出发，完成一条“商品查询 → 商品修改 → 并发扣库存 → 失败恢复”的完整链路。
+## 二十四、Java 客户端
 
-## 1. 先讲业务：为什么需要两套存储
+### 132. Jedis 与 Lettuce
 
-### 1.1 贯穿案例：电商商品与下单
+- Jedis：直观同步客户端，现代版本提供新的 RedisClient API 和池化能力。
+- Lettuce：基于 Netty，连接线程安全模型、同步/异步/响应式 API，Spring Data Redis 常用默认驱动。
 
-假设系统有三个核心接口，下面的数字是教学用目标，不是所有系统的固定标准：
+选择要看 API 模型、Cluster/Sentinel、连接池、团队经验和版本兼容。
 
-| 接口 | 业务特点 | 示例目标 | 正确性要求 |
-|---|---|---|---|
-| 商品详情查询 | 读多写少、热点明显 | 峰值 10,000 QPS，P99 < 30ms | 可接受数秒级短暂旧值 |
-| 运营修改商品 | 写少、影响后续读 | 修改成功后尽快可见 | MySQL 必须成功提交 |
-| 下单扣库存 | 高并发、不可超卖 | 削峰后稳定落库 | 库存不为负；同一活动一人一单 |
+### 133. 连接不是无限资源
 
-从业务约束可以推导出存储分工：
+配置：
 
-- **MySQL 是事实源（Source of Truth）**：商品、订单、最终库存以 MySQL 为准，依赖事务、唯一索引、条件更新保证正确性。
-- **Redis 是可重建的加速层**：保存热点商品快照、预扣库存、幂等标记和限流计数；丢失后应能从 MySQL 或事件日志恢复。
-- **应用服务负责编排**：决定何时查缓存、何时回源、何时删除缓存、失败后如何重试和补偿。
+- 连接/命令超时。
+- 最大连接数。
+- 空闲连接。
+- 借用等待时间。
+- TLS。
+- 重试与拓扑刷新。
 
-```mermaid
-flowchart LR
-    U[用户 / 运营人员] --> API[应用服务]
-    API -->|热点读、限流、预扣| R[(Redis)]
-    API -->|事务写、最终查询| M[(MySQL)]
-    M -->|binlog 变更| CDC[Canal / Debezium]
-    CDC -->|删除或刷新派生缓存| R
-    API -->|业务事件| Q[(消息队列)]
-    Q --> W[订单 / 缓存消费者]
-    W --> M
-    W --> R
-```
+过大连接池会增加 Redis client 数和缓冲内存。
 
-### 1.2 先问五个业务问题
+### 134. Jedis 示例
 
-设计缓存前，先回答：
-
-1. **数据的最终权威是谁？** 通常是 MySQL；若回答“Redis”，就必须重新评估持久化、恢复和一致性成本。
-2. **允许旧多久？** 商品文案也许能旧 30 秒，库存与余额通常不能用旧缓存做最终判断。
-3. **读写比例是多少？** 低频、一次性查询没有缓存价值；读多写少才容易获得高收益。
-4. **缓存丢失会怎样？** 能否回源、回源流量是否会压垮 MySQL、需要限流还是预热？
-5. **失败如何收敛？** 删除缓存失败、消息重复、消费者宕机、MySQL 超时，都要有重试、幂等或补偿路径。
-
-### 1.3 什么该缓存，什么不该缓存
-
-| 数据 | 建议 | 原因 |
-|---|---|---|
-| 商品详情、类目、配置 | 缓存 | 读多写少，可容忍短暂不一致 |
-| 搜索聚合结果 | 有选择地缓存 | 计算贵，但组合维度过多会造成 key 爆炸 |
-| 用户会话、验证码 | 放 Redis 并设置 TTL | 天然有生命周期，适合快速读写 |
-| 订单最终状态 | MySQL 为准，可缓存展示快照 | 不能让缓存决定付款或履约 |
-| 余额、最终库存 | 不用旧缓存做最终校验 | 必须由数据库事务或专门账务系统守住正确性 |
-| 低频后台报表 | 通常不缓存 | 命中率低，维护成本高于收益 |
-
-## 2. 最小可运行环境
-
-### 2.1 Docker Compose
-
-新建 `compose.yaml` 后运行 `docker compose up -d`：
-
-```yaml
-services:
-  mysql:
-    image: mysql:8.4
-    environment:
-      MYSQL_ROOT_PASSWORD: root123456
-      MYSQL_DATABASE: shop
-      MYSQL_USER: shop
-      MYSQL_PASSWORD: shop123456
-    ports:
-      - "3306:3306"
-    volumes:
-      - mysql-data:/var/lib/mysql
-    healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-proot123456"]
-      interval: 5s
-      timeout: 3s
-      retries: 20
-
-  redis:
-    image: redis:7.2
-    command: ["redis-server", "--appendonly", "yes", "--requirepass", "redis123456"]
-    ports:
-      - "6379:6379"
-    volumes:
-      - redis-data:/data
-    healthcheck:
-      test: ["CMD", "redis-cli", "-a", "redis123456", "PING"]
-      interval: 5s
-      timeout: 3s
-      retries: 20
-
-volumes:
-  mysql-data:
-  redis-data:
-```
-
-> 这些口令只适合本地教学。生产环境不要把口令写进仓库，应通过密钥管理系统或环境变量注入，并限制 Redis/MySQL 只在内网可达。
-
-### 2.2 MySQL 表设计
-
-```sql
-CREATE TABLE product (
-    id            BIGINT PRIMARY KEY,
-    name          VARCHAR(200) NOT NULL,
-    price_cent    BIGINT NOT NULL COMMENT '金额用最小货币单位，避免浮点误差',
-    stock         INT NOT NULL,
-    version       BIGINT NOT NULL DEFAULT 0 COMMENT '乐观锁版本',
-    updated_at    TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)
-                  ON UPDATE CURRENT_TIMESTAMP(6),
-    CONSTRAINT chk_product_stock CHECK (stock >= 0)
-) ENGINE=InnoDB;
-
-CREATE TABLE orders (
-    id            BIGINT PRIMARY KEY,
-    campaign_id   BIGINT NOT NULL,
-    user_id       BIGINT NOT NULL,
-    product_id    BIGINT NOT NULL,
-    quantity      INT NOT NULL,
-    status        VARCHAR(32) NOT NULL,
-    created_at    TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-    UNIQUE KEY uk_campaign_user (campaign_id, user_id),
-    KEY idx_user_created (user_id, created_at)
-) ENGINE=InnoDB;
-
-INSERT INTO product(id, name, price_cent, stock)
-VALUES (1001, 'Redis 实战课', 9900, 100);
-```
-
-这里有三个业务意图：金额使用整数分；`stock >= 0` 是最后一道数据约束；`uk_campaign_user` 用数据库唯一索引兜住“一人一单”，不能只相信 Redis 的去重标记。
-
-### 2.3 Spring Boot 依赖与配置
-
-Maven 依赖（版本交给 Spring Boot BOM 管理）：
-
-```xml
-<dependencies>
-    <dependency>
-        <groupId>org.springframework.boot</groupId>
-        <artifactId>spring-boot-starter-web</artifactId>
-    </dependency>
-    <dependency>
-        <groupId>org.springframework.boot</groupId>
-        <artifactId>spring-boot-starter-data-jpa</artifactId>
-    </dependency>
-    <dependency>
-        <groupId>org.springframework.boot</groupId>
-        <artifactId>spring-boot-starter-data-redis</artifactId>
-    </dependency>
-    <dependency>
-        <groupId>com.mysql</groupId>
-        <artifactId>mysql-connector-j</artifactId>
-        <scope>runtime</scope>
-    </dependency>
-    <dependency>
-        <groupId>org.springframework.boot</groupId>
-        <artifactId>spring-boot-starter-test</artifactId>
-        <scope>test</scope>
-    </dependency>
-</dependencies>
-```
-
-`application.yml`：
-
-```yaml
-spring:
-  datasource:
-    url: jdbc:mysql://127.0.0.1:3306/shop?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai
-    username: shop
-    password: shop123456
-  jpa:
-    open-in-view: false
-    hibernate:
-      ddl-auto: validate
-  data:
-    redis:
-      host: 127.0.0.1
-      port: 6379
-      password: redis123456
-      timeout: 500ms
-      lettuce:
-        pool:
-          max-active: 32
-          max-idle: 16
-          min-idle: 4
-          max-wait: 200ms
-```
-
-超时要“短而明确”：Redis 是加速层，连接池长时间排队会把缓存故障扩散到所有请求。真实数值应根据同机房网络延迟、调用链预算与压测确定。
-
-## 3. Cache-Aside：完整商品查询
-
-### 3.1 Key 与缓存对象设计
-
-```text
-Key:   shop:product:detail:{productId}
-Value: ProductSnapshot JSON
-TTL:   30 分钟 + 0~5 分钟随机抖动
-空值:  __NULL__，TTL 60 秒
-```
-
-缓存只保存接口需要的快照，不直接序列化 JPA Entity：Entity 字段和懒加载关系容易随数据库模型变化，专用 DTO 更稳定，也能避免把内部字段泄露给客户端。
+以下使用 JedisPooled 展示同步池化客户端；依赖版本应由项目明确锁定：
 
 ```java
-public record ProductSnapshot(
-        long id,
-        String name,
-        long priceCent,
-        int stock,
-        long version
-) {
-    static ProductSnapshot from(Product p) {
-        return new ProductSnapshot(
-                p.getId(), p.getName(), p.getPriceCent(), p.getStock(), p.getVersion());
-    }
+try (redis.clients.jedis.JedisPooled client = new redis.clients.jedis.JedisPooled("localhost", 6379)) {
+    client.set("course", "redis");
+    String value = client.get("course");
 }
 ```
 
-### 3.2 查询服务
+生产连接需配置 TLS、ACL、超时与外部秘密；不要把 Lettuce 的同名 RedisClient 导入 Jedis 示例。具体构造参数与连接池行为以锁定版本为准。
+
+### 135. Lettuce 示例
 
 ```java
-@Service
-public class ProductQueryService {
-    private static final String KEY_PREFIX = "shop:product:detail:";
-    private static final String NULL_MARKER = "__NULL__";
-
-    private final StringRedisTemplate redis;
-    private final ProductRepository products;
-    private final ObjectMapper objectMapper;
-
-    public ProductQueryService(StringRedisTemplate redis,
-                               ProductRepository products,
-                               ObjectMapper objectMapper) {
-        this.redis = redis;
-        this.products = products;
-        this.objectMapper = objectMapper;
-    }
-
-    public Optional<ProductSnapshot> findById(long id) {
-        String key = KEY_PREFIX + id;
-
-        // 1. 先读 Redis
-        String cached = redis.opsForValue().get(key);
-        if (NULL_MARKER.equals(cached)) {
-            return Optional.empty();
-        }
-        if (cached != null) {
-            return Optional.of(readJson(cached));
-        }
-
-        // 2. 未命中再读 MySQL
-        Optional<Product> entity = products.findById(id);
-        if (entity.isEmpty()) {
-            // 3. 缓存空值，防止同一个不存在 ID 持续穿透
-            redis.opsForValue().set(key, NULL_MARKER, Duration.ofSeconds(60));
-            return Optional.empty();
-        }
-
-        // 4. 回填时加 TTL 抖动，避免同批 key 集中过期
-        ProductSnapshot snapshot = ProductSnapshot.from(entity.get());
-        long jitterSeconds = ThreadLocalRandom.current().nextLong(0, 301);
-        redis.opsForValue().set(
-                key,
-                writeJson(snapshot),
-                Duration.ofMinutes(30).plusSeconds(jitterSeconds));
-        return Optional.of(snapshot);
-    }
-
-    private ProductSnapshot readJson(String json) {
-        try {
-            return objectMapper.readValue(json, ProductSnapshot.class);
-        } catch (JsonProcessingException e) {
-            throw new IllegalStateException("缓存反序列化失败", e);
-        }
-    }
-
-    private String writeJson(ProductSnapshot value) {
-        try {
-            return objectMapper.writeValueAsString(value);
-        } catch (JsonProcessingException e) {
-            throw new IllegalStateException("缓存序列化失败", e);
-        }
-    }
-}
+RedisClient client = RedisClient.create("redis://localhost:6379");
+StatefulRedisConnection<String, String> connection = client.connect();
+RedisCommands<String, String> commands = connection.sync();
+commands.setex("course", 300, "redis");
+connection.close();
+client.shutdown();
 ```
 
-这个版本展示了主流程，但生产还要补：Redis 超时降级、热点 key 防击穿、缓存反序列化失败时删除坏 key、指标埋点和回源并发上限。
+连接是否可共享取决于阻塞操作、事务、Pub/Sub 和 API 模式。不要在共享连接执行会独占连接状态的操作。
 
-### 3.3 缓存击穿：只允许一个请求回源
+### 136. 超时与重试
 
-```mermaid
-sequenceDiagram
-    participant A as 请求 A
-    participant B as 请求 B~N
-    participant R as Redis
-    participant D as MySQL
-    A->>R: 缓存未命中，SET lock NX PX
-    R-->>A: 加锁成功
-    B->>R: SET lock NX PX
-    R-->>B: 加锁失败
-    A->>D: 查询一次
-    A->>R: 回填缓存并安全释放锁
-    B->>R: 短退避后重读缓存
-    R-->>B: 命中
-```
+只有幂等、暂时性错误才安全重试。INCR、LPUSH 等命令在响应丢失时重试可能重复执行。应设计幂等 Key/业务 ID。
 
-```java
-private final Semaphore mysqlFallback = new Semaphore(32);
+### 137. 序列化
 
-public Optional<ProductSnapshot> findHotProduct(long id) {
-    String dataKey = "shop:product:detail:" + id;
-    String lockKey = "shop:lock:product:" + id;
-    String token = UUID.randomUUID().toString();
-
-    for (int attempt = 0; attempt < 4; attempt++) {
-        String cached = redis.opsForValue().get(dataKey);
-        if (cached != null) {
-            return NULL_MARKER.equals(cached)
-                    ? Optional.empty()
-                    : Optional.of(readJson(cached));
-        }
-
-        Boolean locked = redis.opsForValue()
-                .setIfAbsent(lockKey, token, Duration.ofSeconds(3));
-        if (Boolean.TRUE.equals(locked)) {
-            try {
-                // double-check：拿锁期间其他请求可能已经完成回填
-                String secondRead = redis.opsForValue().get(dataKey);
-                if (secondRead != null) {
-                    return NULL_MARKER.equals(secondRead)
-                            ? Optional.empty()
-                            : Optional.of(readJson(secondRead));
-                }
-                return loadFromMysqlAndCache(id, dataKey);
-            } finally {
-                releaseLockWithLua(lockKey, token);
-            }
-        }
-
-        LockSupport.parkNanos(Duration.ofMillis(30L * (attempt + 1)).toNanos());
-    }
-
-    // 重试耗尽后只允许少量请求回源，不能无限递归或无上限打 MySQL
-    if (!mysqlFallback.tryAcquire()) {
-        throw new ResponseStatusException(
-                HttpStatus.SERVICE_UNAVAILABLE, "热点商品正在重建缓存，请稍后重试");
-    }
-    try {
-        return products.findById(id).map(ProductSnapshot::from);
-    } finally {
-        mysqlFallback.release();
-    }
-}
-```
-
-业务上还应限制回源并发，例如用进程内 `Semaphore`，防止 Redis 故障时所有流量绕过缓存直接压垮 MySQL。互斥锁只解决“同一个热点 key 同时回源”，不等于数据库保护方案。
-
-## 4. 写路径：事务提交后删除缓存
-
-### 4.1 为什么不能在提交前删除
-
-```mermaid
-sequenceDiagram
-    participant W as 写请求
-    participant R as Redis
-    participant D as MySQL
-    participant Q as 并发读请求
-    W->>R: 先删除缓存（错误顺序）
-    Q->>R: 未命中
-    Q->>D: 此时事务尚未提交，读到旧值
-    Q->>R: 回填旧值
-    W->>D: 提交新值
-    Note over R,D: 缓存留下旧值，直到 TTL 到期
-```
-
-正确的最低成本方案是：MySQL 事务先提交，提交成功后删除 Redis；若事务回滚，不操作缓存。
-
-### 4.2 Spring 事务事件示例
-
-```java
-public record ProductChangedEvent(long productId) {}
-```
-
-```java
-@Service
-public class ProductCommandService {
-    private final ProductRepository products;
-    private final ApplicationEventPublisher events;
-
-    public ProductCommandService(ProductRepository products,
-                                 ApplicationEventPublisher events) {
-        this.products = products;
-        this.events = events;
-    }
-
-    @Transactional
-    public void rename(long id, String newName) {
-        Product product = products.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("商品不存在"));
-        product.rename(newName);                 // JPA 脏检查，提交时 UPDATE
-        events.publishEvent(new ProductChangedEvent(id));
-    }
-}
-```
-
-```java
-@Component
-public class ProductCacheInvalidator {
-    private final StringRedisTemplate redis;
-
-    public ProductCacheInvalidator(StringRedisTemplate redis) {
-        this.redis = redis;
-    }
-
-    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
-    public void onProductChanged(ProductChangedEvent event) {
-        redis.delete("shop:product:detail:" + event.productId());
-    }
-}
-```
-
-这保证了“只有数据库提交成功才删缓存”，但还不是绝对可靠：MySQL 已提交后进程可能立即宕机，监听器尚未来得及执行。要求更高时，用第 7 节的 binlog CDC 或 Transactional Outbox 兜底。
-
-### 4.3 `@Cacheable` / `@CacheEvict` 简化版
-
-```java
-@Cacheable(cacheNames = "product", key = "#id", unless = "#result == null")
-public ProductSnapshot query(long id) {
-    return products.findById(id).map(ProductSnapshot::from).orElse(null);
-}
-
-@Transactional
-@CacheEvict(cacheNames = "product", key = "#id")
-public void updateName(long id, String name) {
-    products.updateName(id, name);
-}
-```
-
-`RedisCacheManager` 应显式配置 TTL、序列化方式和 key 前缀；其 `transactionAware()` 能让缓存操作等到 Spring 事务完成，但**不会把 MySQL 与 Redis 变成一个 XA 分布式事务**。核心业务仍要考虑提交后删缓存失败的补偿。
-
-```java
-@Configuration
-@EnableCaching
-public class CacheConfig {
-
-@Bean
-RedisCacheManager cacheManager(RedisConnectionFactory connectionFactory) {
-    RedisCacheConfiguration defaults = RedisCacheConfiguration.defaultCacheConfig()
-            .entryTtl(Duration.ofMinutes(30))
-            .computePrefixWith(cacheName -> "shop:cache:" + cacheName + ":")
-            .serializeKeysWith(RedisSerializationContext.SerializationPair
-                    .fromSerializer(new StringRedisSerializer()))
-            .serializeValuesWith(RedisSerializationContext.SerializationPair
-                    .fromSerializer(new GenericJackson2JsonRedisSerializer()))
-            .disableCachingNullValues();
-
-    return RedisCacheManager.builder(connectionFactory)
-            .cacheDefaults(defaults)
-            .transactionAware()
-            .build();
-}
-}
-```
-
-Spring Data Redis 的默认缓存配置并不会自动给条目设置 TTL，因此不要只注册一个默认 `RedisCacheManager` 就直接上线；还要结合业务为不同 cache name 设置不同 TTL。
-
-## 5. 并发写：MySQL 负责最终正确性
-
-### 5.1 普通资料修改：乐观锁
-
-实体加版本号：
-
-```java
-@Entity
-@Table(name = "product")
-public class Product {
-    @Id
-    private Long id;
-
-    private String name;
-    private long priceCent;
-    private int stock;
-
-    @Version
-    private long version;
-
-    // getter、受控的领域修改方法省略
-}
-```
-
-等价 SQL 思路：
-
-```sql
-UPDATE product
-SET name = ?, version = version + 1
-WHERE id = ? AND version = ?;
-```
-
-影响行数为 0 代表有人先修改过。此时应根据业务选择：提示用户刷新、自动重试，或做字段级合并；不能静默覆盖。
-
-### 5.2 扣库存：条件更新
-
-```java
-public interface ProductRepository extends JpaRepository<Product, Long> {
-    @Modifying(clearAutomatically = true)
-    @Query(value = """
-        UPDATE product
-           SET stock = stock - :quantity,
-               version = version + 1
-         WHERE id = :productId
-           AND stock >= :quantity
-        """, nativeQuery = true)
-    int deductStock(@Param("productId") long productId,
-                    @Param("quantity") int quantity);
-}
-```
-
-```java
-@Transactional
-public long placeOrder(long orderId, long campaignId,
-                       long userId, long productId, int quantity) {
-    int changed = products.deductStock(productId, quantity);
-    if (changed == 0) {
-        throw new SoldOutException();
-    }
-
-    // uk_campaign_user 在数据库层保证同一活动一人一单；若冲突，整个事务回滚，库存也回滚
-    orders.insert(orderId, campaignId, userId, productId, quantity, "CREATED");
-    return orderId;
-}
-```
-
-不要写成“先 `SELECT stock`，Java 判断后再普通 `UPDATE`”：两个请求都可能读到 `stock=1`，随后都扣减。把“判断 + 扣减”放进一条带条件的 SQL，影响行数就是并发结果。
-
-### 5.3 Redis 预扣 + MySQL 落库
-
-```mermaid
-flowchart TD
-    A[请求下单] --> B{Redis Lua 预扣}
-    B -->|库存不足 / 已购买| C[快速拒绝]
-    B -->|成功| D[写入可靠消息]
-    D --> E[消费者开启 MySQL 事务]
-    E --> F{唯一索引是否冲突?}
-    F -->|已处理| ACK[幂等 ACK]
-    F -->|否| G{条件扣库存成功?}
-    G -->|是| H[创建订单并提交]
-    H --> ACK
-    G -->|否| I[记录异常并补偿 Redis]
-    I --> J[告警 / 人工核对]
-```
-
-这是一种“Redis 先筛流量、MySQL 最终确认”的最终一致方案。要同时满足：
-
-- 消息至少一次投递，消费者可重试；
-- 订单表有业务唯一键，消费者重复执行不会重复下单；
-- 补偿动作也要幂等，避免重复加库存；
-- Redis 预扣数与 MySQL 实际订单定期对账；
-- 不能用 Redis 的“扣减成功”直接向用户承诺订单已创建，可返回“排队中”。
-
-## 6. 一致性方案怎么选
-
-| 方案 | 一致性 | 复杂度 | 适用场景 | 主要风险 |
-|---|---|---|---|---|
-| 更新 MySQL → 删除 Redis → TTL | 最终一致 | 低 | 大多数商品、内容、配置 | 删除失败后会旧到 TTL 到期 |
-| 提交后删除 + 重试 | 最终一致，窗口更小 | 中 | 一般核心业务 | 本地进程宕机会丢重试任务 |
-| 延迟双删 | 降低并发回填旧值概率 | 中 | 存量系统临时加固 | 延迟参数难调，仍非强一致 |
-| binlog CDC 删除缓存 | 可靠最终一致 | 中高 | 多写入口、缓存较重要 | 事件延迟、重复、乱序需治理 |
-| Transactional Outbox | 可靠最终一致，可表达业务事件 | 高 | 下单、支付、跨服务事件 | 需要投递器、幂等与清理机制 |
-| 不读缓存 / 关键读走主库 | 强度最高 | 低到中 | 余额、最终库存、写后立即读 | 延迟和数据库压力较高 |
-
-选择原则：**先用最简单、可观测、可恢复的方案满足业务允许的不一致窗口，不要为了“理论上的实时一致”盲目引入分布式事务。**
-
-## 7. 更可靠的变更传播
-
-### 7.1 binlog CDC：数据库提交后驱动失效
-
-MySQL 的 binary log 记录数据变更，可由 Canal、Debezium 等 CDC 工具订阅。消费者拿到 `product` 表变更后删除对应缓存：
-
-```mermaid
-sequenceDiagram
-    participant A as 任意写入方
-    participant M as MySQL
-    participant B as binlog
-    participant C as CDC 连接器
-    participant Q as 消息队列
-    participant R as 缓存失效消费者
-    participant D as Redis
-    A->>M: UPDATE product
-    M->>M: COMMIT
-    M-->>B: 写入 row event
-    C->>B: 读取位点后的事件
-    C->>Q: product-changed(id, version)
-    Q->>R: 至少一次投递
-    R->>D: UNLINK shop:product:detail:id
-    R-->>Q: ACK
-```
-
-工程要点：
-
-- MySQL 建议使用 row-based binlog，让事件能表达具体行变化；
-- 记录并监控 CDC 位点与延迟，binlog 保留时间必须覆盖最长故障恢复时间；
-- 消费者按“至少一次”设计，`DEL/UNLINK` 天然幂等；
-- 优先**删除缓存**，不要直接把事件值写入缓存：乱序事件直接覆盖可能让旧版本回归；
-- 如果必须刷新缓存，携带 `version`，仅允许新版本覆盖旧版本；
-- CDC 失败时仍有 TTL 兜底，并对积压量、消费延迟告警。
-
-### 7.2 Transactional Outbox：业务数据与事件同事务
-
-在 MySQL 增加事件表：
-
-```sql
-CREATE TABLE event_outbox (
-    id             BIGINT PRIMARY KEY,
-    aggregate_type VARCHAR(64) NOT NULL,
-    aggregate_id   VARCHAR(64) NOT NULL,
-    event_type     VARCHAR(64) NOT NULL,
-    payload        JSON NOT NULL,
-    status         VARCHAR(16) NOT NULL DEFAULT 'NEW',
-    retry_count    INT NOT NULL DEFAULT 0,
-    created_at     TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-    sent_at        TIMESTAMP(6) NULL,
-    KEY idx_status_created (status, created_at)
-) ENGINE=InnoDB;
-```
-
-```mermaid
-flowchart LR
-    TX[一个 MySQL 本地事务] --> P[更新 product / 新增 order]
-    TX --> O[插入 event_outbox]
-    O --> POLL[Outbox 投递器轮询或 CDC]
-    POLL --> MQ[(消息队列)]
-    MQ --> C[幂等消费者]
-    C --> R[删除 Redis / 执行业务]
-```
-
-业务表变更和 Outbox 事件在同一个 MySQL 本地事务里，要么一起成功，要么一起回滚。投递器发送消息成功后更新 `status=SENT`；若“消息已发但状态未更新”导致重复发送，消费者通过事件 ID 或业务唯一键幂等处理。
-
-### 7.3 延迟双删的正确使用姿势
-
-```text
-提交 MySQL → 第一次删除 Redis → 投递延迟任务 → 第二次删除 Redis
-```
-
-- 第二次删除的延迟应覆盖一次旧值查询与回填的 P99，以及可能的 MySQL 从库延迟；
-- 延迟任务必须持久化，不要在请求线程 `sleep`；
-- 第一次或第二次删除失败都应重试并告警；
-- 它只能缩小不一致窗口，不能提供严格一致；新系统更推荐提交后失效 + CDC/Outbox。
-
-## 8. 业务化缓存设计
-
-### 8.1 缓存粒度：SPU、SKU 与库存分开
-
-一个常见错误是把商品所有信息塞进一个超大 JSON。更合理的拆法：
-
-```text
-shop:product:spu:{spuId}          # 标题、主图、详情，TTL 较长
-shop:product:sku:{skuId}          # 规格、价格展示，TTL 中等
-shop:inventory:available:{skuId}  # 活动预扣库存，独立更新
-shop:promotion:{campaignId}       # 活动规则，按活动结束时间过期
-```
-
-拆分依据是“变化频率和一致性要求”，不是数据库有几张表。商品详情变化慢，库存变化快；绑在一起会让任何一次库存变化都重建大对象，并制造热 key 写压力。
-
-### 8.2 TTL 是业务参数
-
-| 数据 | TTL 示例 | 设计依据 |
-|---|---:|---|
-| 不存在的商品 | 30~60 秒 | 防穿透，同时避免新建商品长时间不可见 |
-| 普通商品详情 | 10~30 分钟 + 抖动 | 更新不频繁，删除缓存主动失效 |
-| 活动规则 | 不晚于活动结束时间 | 活动结束后不应继续占内存 |
-| 验证码 | 2~5 分钟 | 由安全规则决定 |
-| 登录 Session | 30 分钟滑动过期 | 由登录态体验与安全要求决定 |
-
-不要把所有 key 都设成统一 24 小时；TTL 应同时表达允许的陈旧窗口、数据生命周期和缓存容量预算。
-
-### 8.3 写后立即读
-
-运营人员修改商品后立即刷新页面，可能遇到缓存删除传播延迟或 MySQL 读写分离延迟。可选方案：
-
-1. 修改接口直接返回提交后的对象，前端先展示返回值；
-2. 短时间内携带一致性令牌，查询走 MySQL 主库；
-3. 等待 CDC 确认后再标记“已发布”；
-4. 对极少数强一致查询绕过 Redis，不把所有读请求都升级为强一致。
-
-## 9. 故障与降级
-
-```mermaid
-flowchart TD
-    A[查询请求] --> B{Redis 正常?}
-    B -->|是| C{命中?}
-    C -->|是| D[返回缓存]
-    C -->|否| E[受限回源 MySQL]
-    B -->|否| F{回源隔离舱有容量?}
-    F -->|是| E
-    F -->|否| G[返回本地旧值 / 默认值 / 503]
-    E --> H{MySQL 正常?}
-    H -->|是| I[返回并尝试回填]
-    H -->|否| G
-```
-
-| 故障 | 不推荐 | 推荐 |
-|---|---|---|
-| Redis 超时 | 所有请求无上限直打 MySQL | 短超时、熔断、限并发回源、本地缓存或降级 |
-| MySQL 变慢 | 请求无限等待、连接池耗尽 | SQL 超时、线程池隔离、只返回可接受的旧缓存 |
-| 删缓存失败 | 静默忽略 | 指标 + 重试 + CDC/Outbox + TTL 兜底 |
-| CDC 积压 | 继续假装数据实时 | 告警、展示发布状态、必要时缩短 TTL 或绕过缓存 |
-| 热 key 过期 | 大量线程同时回源 | 互斥回源、逻辑过期、主动刷新 |
-
-业务降级必须提前定义。例如商品详情可展示数十秒旧数据，但下单接口在库存系统不可确认时应失败或排队，不能“先假定成功”。
-
-## 10. 监控与验收
-
-### 10.1 必看指标
-
-| 层级 | 指标 | 业务含义 |
-|---|---|---|
-| Redis | 命中率、P95/P99、连接数、内存、淘汰数、热 key | 缓存是否真的减轻数据库压力 |
-| MySQL | QPS、慢 SQL、连接池等待、锁等待、主从延迟 | 回源或写入是否成为瓶颈 |
-| 一致性 | 缓存版本落后量、CDC 延迟、Outbox 积压 | 用户可能看到旧数据多久 |
-| 业务 | 下单成功率、售罄拒绝数、重复请求数、补偿数 | 技术指标是否影响真实交易 |
-
-缓存命中率不要只看全局平均值。应按接口、业务类型和 key 空间拆分；一个高流量静态接口可能把总体命中率“刷得很好看”，却掩盖商品接口频繁回源。
-
-### 10.2 联调命令
-
-```bash
-# 1. 查 MySQL 真值
-mysql -h 127.0.0.1 -ushop -pshop123456 shop \
-  -e "SELECT id,name,stock,version,updated_at FROM product WHERE id=1001"
-
-# 2. 查 Redis 缓存与 TTL
-redis-cli -a redis123456 GET shop:product:detail:1001
-redis-cli -a redis123456 TTL shop:product:detail:1001
-
-# 3. 修改数据库后验证缓存是否被删除
-mysql -h 127.0.0.1 -ushop -pshop123456 shop \
-  -e "UPDATE product SET name='Redis 高并发实战' WHERE id=1001"
-redis-cli -a redis123456 EXISTS shop:product:detail:1001
-
-# 4. 查看 Redis 命中与未命中累计值
-redis-cli -a redis123456 INFO stats
-```
-
-直接在数据库里手工 `UPDATE` 不会触发应用内的 `@TransactionalEventListener`；如果系统允许多写入口，就应使用 CDC 统一捕获变更。这正是业务边界影响技术选型的例子。
-
-### 10.3 测试清单
-
-- [ ] 首次查询未命中 Redis，读取 MySQL 并回填；第二次查询命中 Redis。
-- [ ] 不存在 ID 写入短 TTL 空值，再次请求不访问 MySQL。
-- [ ] 更新事务回滚时不删除缓存；提交成功后删除缓存。
-- [ ] 100 个线程并发查询同一过期热点 key，MySQL 回源次数受控。
-- [ ] 并发扣最后一件库存，只有一个请求成功，`stock` 不为负。
-- [ ] 重复消费同一订单消息，唯一索引确保只有一单。
-- [ ] Redis 断开时触发熔断/限流，而不是无上限压向 MySQL。
-- [ ] CDC 重复事件、乱序事件可安全处理，积压恢复后缓存最终收敛。
-- [ ] 删除缓存失败能看到指标、日志与重试记录。
-- [ ] 对账任务能发现 Redis 预扣量与 MySQL 有效订单不一致。
-
-## 11. 业务练习：从需求到方案
-
-### 练习 1：商品价格修改
-
-需求：运营修改价格后，普通用户 5 秒内看到新价格；下单必须使用最新价格。
-
-建议答案：详情页使用 Cache-Aside，提交后删缓存并用 CDC 兜底；下单时不能相信客户端或旧缓存价格，必须在 MySQL 事务中重新读取当前价格并生成订单快照。这里“展示价格”和“成交价格”是两个不同一致性等级的业务问题。
-
-### 练习 2：爆款库存
-
-需求：10 万请求抢 100 件商品，不能超卖，同一用户最多一件。
-
-建议答案：网关限流 → Redis Lua 预扣并去重 → 可靠消息 → MySQL 条件扣减 + 唯一索引 → 幂等 ACK；失败进入重试/死信并补偿 Redis，最后以 MySQL 订单和库存对账。
-
-### 练习 3：商品下架
-
-需求：违法商品必须尽快不可见。
-
-建议答案：这不是普通“允许短暂旧值”的缓存。写事务提交后主动删缓存，CDC 再兜底；网关或应用维护短期下架黑名单，查询和下单都在关键路径检查；若法规要求立即生效，关键查询应绕过可能陈旧的缓存。技术方案取决于业务风险，而不是统一套用 30 分钟 TTL。
-
-### 练习 4：评审题
-
-看到“先更新 MySQL，再 `SET` Redis”的设计时，逐项追问：
-
-1. 两个并发写的完成顺序与缓存写入顺序是否可能相反？
-2. MySQL 成功、Redis 失败时如何恢复？
-3. 这个对象是否真的需要主动更新缓存，还是删除后懒加载更简单？
-4. 是否存在后台脚本、管理端等其他 MySQL 写入口？
-5. 用户允许看到旧值多久，TTL 是否覆盖这一承诺？
-
-能回答这些问题，才算从“会用 Redis 命令”进阶到“会做业务缓存设计”。
+推荐明确格式：UTF-8 String、JSON、MessagePack/Protobuf 等。Java 原生序列化存在安全、体积和兼容问题，不推荐用于不可信或长期 Redis 数据。
 
 ---
 
-## 附录 A：常用运维命令速查
+## 二十五、Spring Boot 与 Spring Data Redis
 
-```bash
-INFO memory / replication / stats   # 内存、复制、统计信息
-CONFIG GET maxmemory                # 查配置（CONFIG SET 改配置）
-SLOWLOG GET 10                      # 最近 10 条慢查询
-CLIENT LIST                         # 当前连接
-LATENCY HISTORY event               # 延迟事件历史
-BGSAVE / BGREWRITEAOF               # 手动触发 RDB / AOF 重写
-redis-cli --stat                    # 实时吞吐概览
-redis-cli --bigkeys / --hotkeys     # 大 key / 热 key 扫描
-redis-cli --latency -h host         # 网络延迟探测
-MONITOR                             # 实时打印所有命令（调试用，极耗性能，勿在生产长开）
+### 138. Starter
+
+```xml
+<dependency>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-data-redis</artifactId>
+</dependency>
 ```
 
-## 附录 B：本文示例环境
+版本由 Spring Boot BOM 管理。
 
-核心示例以 Redis 7.2 为兼容基线，版本升级章节覆盖 Redis 6.2～8.10；其余环境为 MySQL 8.4 / redis-cli / Java 17 + Spring Boot 3 / Spring Data Redis（Lettuce）与 Redisson。带 `HEXPIRE` 的示例要求 Redis 7.4+，带 `HSETEX` / `HGETDEL` 的示例要求 Redis 8.0+。Redis 命令以默认配置为基准，个别编码阈值（listpack entries 等）以你的 `redis.conf` 为准；连接池、TTL、超时和容量数字均为教学示例，生产值必须通过压测与监控确定。
+### 139. 配置
 
-> 学习建议：把第二部分的 15 个场景各写一个可运行 demo，比通读十遍文档更有效。遇到性能问题再回到第一部分"高性能原理"与第三部分"优化清单"对症下药。
+```yaml
+spring:
+  data:
+    redis:
+      host: localhost
+      port: 6379
+      username: ${REDIS_USER:default}
+      password: ${REDIS_PASSWORD}
+      timeout: 2s
+      connect-timeout: 2s
+```
+
+配置键可能随 Boot 大版本变化，以实际版本 metadata/官方文档为准。
+
+### 140. StringRedisTemplate
+
+```java
+@Service
+public class CounterService {
+    private final StringRedisTemplate redis;
+
+    public CounterService(StringRedisTemplate redis) {
+        this.redis = redis;
+    }
+
+    public long increment(String page) {
+        Long value = redis.opsForValue()
+            .increment("page:view:" + page);
+        return value == null ? 0 : value;
+    }
+}
+```
+
+适合字符串 Key/Value，行为直观。
+
+### 141. RedisTemplate
+
+```java
+RedisTemplate<String, TaskCache> template;
+template.opsForValue().set(key, task, Duration.ofMinutes(10));
+```
+
+必须明确 Key、Value、HashKey、HashValue 序列化器。默认 JDK 序列化常导致不可读二进制和兼容风险。
+
+### 142. JSON 序列化
+
+可以配置 Jackson JSON 序列化，但多态类型元数据存在安全风险；不要对不可信数据开启过于宽泛的默认类型。最好使用具体 DTO 和版本字段。
+
+### 143. Spring Cache
+
+```java
+@EnableCaching
+@Configuration
+class CacheConfig {}
+
+@Cacheable(cacheNames = "tasks", key = "#id")
+public TaskResponse find(long id) { ... }
+
+@CacheEvict(cacheNames = "tasks", key = "#id")
+public void update(long id, UpdateTaskRequest request) { ... }
+```
+
+缓存注解依赖代理，同类自调用可能不生效。
+
+### 144. CacheManager TTL
+
+```java
+RedisCacheConfiguration defaults = RedisCacheConfiguration
+    .defaultCacheConfig()
+    .entryTtl(Duration.ofMinutes(10))
+    .disableCachingNullValues();
+```
+
+可按 cacheName 配置不同 TTL。是否缓存 null 要结合穿透和语义选择。
+
+### 145. Redis Transaction
+
+Spring Data 支持事务队列，但需启用事务支持并确保同一连接。它不等同于数据库事务，也不能自动跨 MySQL + Redis 原子提交。
+
+### 146. Session
+
+Spring Session Redis 可共享 HTTP Session，适合多实例有状态应用。需考虑 Session TTL、序列化、登录踢出、Redis 故障和安全数据。
+
+### 147. Repository
+
+Spring Data Redis Repository 可将对象映射到 Hash 并维护二级索引，但查询能力有限。它不应被误认为 JPA 替代；复杂关系仍需合适数据库。
+
+### 148. ReactiveRedisTemplate
+
+适合 WebFlux 端到端响应式应用。MVC/JDBC 项目不要仅为了“异步”混入响应式 API。阻塞操作不能运行在事件循环。
+
+---
+
+## 二十六、Spring Data 脚本、消息与 Stream
+
+### 149. Lua 执行
+
+```java
+DefaultRedisScript<Long> script = new DefaultRedisScript<>();
+script.setScriptText("""
+    if redis.call('GET', KEYS[1]) == ARGV[1] then
+      return redis.call('DEL', KEYS[1])
+    end
+    return 0
+    """);
+script.setResultType(Long.class);
+
+redisTemplate.execute(script, List.of(lockKey), token);
+```
+
+脚本对象可作为 Bean 复用，避免每次解析。
+
+### 150. Pub/Sub Listener
+
+Spring Data 提供 `RedisMessageListenerContainer`。监听回调线程模型由容器执行器决定；处理要快速，耗时任务转交有界业务执行器。
+
+### 151. Stream Listener
+
+可配置 StreamMessageListenerContainer / 响应式容器读取消费者组。必须处理：ACK 时机、异常重试、pending 恢复、幂等和优雅关闭。
+
+### 152. ACK 时机
+
+- 处理前 ACK：吞吐高但崩溃丢消息。
+- 处理成功后 ACK：至少一次，可能重复。
+
+通常处理成功后 ACK，并实现幂等。
+
+---
+
+## 二十七、安全
+
+### 153. 网络隔离
+
+Redis 不应直接暴露公网。使用私有网络、防火墙、安全组和明确允许的客户端来源。
+
+### 154. ACL
+
+Redis ACL 可按用户限制命令和 Key 模式。应用使用最小权限账户，不使用默认全权限管理员。
+
+```redis
+ACL LIST
+ACL WHOAMI
+```
+
+具体用户创建与密码命令应在安全渠道执行，避免出现在 shell history。
+
+### 155. TLS
+
+跨不可信网络或合规环境使用 TLS，并验证证书。TLS 有 CPU 成本，但不能以性能为由发送明文凭据。
+
+### 156. 危险命令
+
+限制/审计 FLUSHALL、CONFIG、MODULE、DEBUG、KEYS 等高风险命令。重命名命令不是完整安全方案，ACL 更明确。
+
+### 157. Secret 管理
+
+Redis 密码、证书和云 Token 来自 Vault/Kubernetes Secret 等，不写代码、YAML、镜像或日志。
+
+### 158. 数据安全
+
+Redis 内存、RDB、AOF、备份和 Heap Dump/客户端日志都可能含敏感数据。需要加密、访问控制、保留和删除政策。
+
+---
+
+## 二十八、监控与诊断
+
+### 159. INFO
+
+```redis
+INFO server
+INFO memory
+INFO stats
+INFO replication
+INFO persistence
+INFO commandstats
+```
+
+监控系统定期采集，不要人工只看一次快照。
+
+### 160. 关键指标
+
+- used_memory / used_memory_rss。
+- maxmemory 与使用率。
+- connected_clients / blocked_clients。
+- instantaneous_ops_per_sec。
+- keyspace_hits / keyspace_misses。
+- evicted_keys / expired_keys。
+- rejected_connections。
+- replication lag/link 状态。
+- RDB/AOF 最后成功和 fork 时间。
+- command latency。
+
+### 161. Cache Hit Ratio
+
+```text
+hits / (hits + misses)
+```
+
+高命中不一定代表业务快，热点 Key、陈旧数据和大 Value 仍可能有问题。按业务 cache 分开监控更有意义。
+
+### 162. SLOWLOG
+
+```redis
+SLOWLOG GET 20
+SLOWLOG LEN
+```
+
+记录命令在 Redis 执行阶段的耗时，不含网络传输和客户端排队。阈值和长度需配置。
+
+### 163. LATENCY
+
+Latency Monitoring 可分析 fork、AOF、command 等延迟事件。结合 OS CPU、磁盘和网络判断。
+
+### 164. MONITOR
+
+实时显示所有命令，开销很高且可能泄露敏感数据。只在受控环境短时间使用，生产优先慢日志、采样和指标。
+
+### 165. CLIENT LIST
+
+查看连接、空闲、查询缓冲、输出缓冲和当前命令。大量订阅/慢消费者可能导致输出缓冲内存增长。
+
+### 166. 延迟排查流程
+
+1. 客户端连接池/网络延迟。
+2. Redis CPU、事件循环和慢命令。
+3. 大 Key/大响应。
+4. fork/COW、AOF fsync、磁盘。
+5. 内存换页/碎片。
+6. 复制和 Cluster 重定向。
+7. 热 Key 和客户端流量突增。
+
+---
+
+## 二十九、常见故障
+
+### 167. OOM/写入拒绝
+
+检查 maxmemory、淘汰策略、无 TTL Key、大 Key、复制/客户端缓冲和进程 RSS。不要只调大 maxmemory。
+
+### 168. 命中率突然下降
+
+检查批量过期、版本前缀变化、部署清库、淘汰增加、序列化 Key 改变和 Redis 重启。
+
+### 169. 连接数耗尽
+
+检查客户端池泄漏、每请求创建连接、阻塞命令、Pub/Sub 专用连接、超时设置和 maxclients。
+
+### 170. 主从延迟
+
+检查网络、Replica CPU/磁盘、全量同步、Master 写入速率、大命令和输出缓冲。读副本业务要能容忍陈旧。
+
+### 171. Failover 后数据缺失
+
+异步复制故障窗口可能丢最近写。检查 replication offset、Sentinel/Cluster 日志，并评估业务事实是否错误地只存 Redis。
+
+### 172. Cluster CROSSSLOT
+
+多 Key 不在同 slot。使用 hash tag 重新设计 Key，或拆分为单 Key 操作。不要强行在客户端模拟非原子跨节点事务。
+
+### 173. 序列化异常
+
+检查客户端/服务版本、DTO 字段、类型元数据、字符编码和旧缓存格式。Key 增加 schema/version 前缀可支持平滑迁移。
+
+---
+
+## 三十、测试
+
+### 174. 单元测试
+
+业务缓存策略可用 Fake/Mock 测试，但不能验证命令原子性、Lua、TTL 和 Cluster 行为。
+
+### 175. 集成测试
+
+使用真实 Redis 容器测试：
+
+- SET + TTL。
+- 序列化。
+- Lua 原子性。
+- 事务/WATCH 冲突。
+- Stream ACK/Pending。
+- 锁超时和 token。
+
+### 176. Testcontainers
+
+```java
+@Container
+static GenericContainer<?> redis =
+    new GenericContainer<>("redis:8")
+        .withExposedPorts(6379);
+```
+
+镜像版本应固定到经过验证的版本，测试配置动态注入 host/port。
+
+### 177. 时间测试
+
+TTL 测试避免过紧 sleep 和毫秒边界。使用轮询等待上限，并为 CI 调度抖动留余量。
+
+### 178. 故障测试
+
+模拟 Redis 不可用、命令超时、主从切换、连接池耗尽、大 Value、队列重复消息，验证降级和恢复。
+
+---
+
+## 三十一、数据建模原则
+
+### 179. 从访问模式设计
+
+Redis 不擅长临时任意查询。先写出：
+
+- 需要按什么 Key 查。
+- 更新哪些字段。
+- 是否需要原子组合。
+- TTL 和数据规模。
+- 是否跨 slot。
+
+再选择结构。
+
+### 180. 一个 Key 一个聚合边界
+
+单 Key 命令易保证原子性，但聚合过大会形成大 Key。边界要在原子需求和操作成本之间平衡。
+
+### 181. Key 版本
+
+```text
+cache:v2:task:42
+```
+
+数据格式变更时使用新版本，允许新旧并存并逐步过期，避免一次全量迁移。
+
+### 182. 容量估算
+
+估算：Key 数 × 平均 Key/Value/结构开销 + 复制/AOF/缓冲/COW 余量。用真实样本 `MEMORY USAGE` 和压测验证，不用纯字符串长度估算。
+
+---
+
+## 三十二、综合项目：Redis 增强任务系统
+
+### 183. 功能要求
+
+1. Cache-Aside 缓存任务详情。
+2. 使用 TTL 抖动和空值缓存防穿透/雪崩。
+3. 用户每日操作计数和限流。
+4. ZSet 实现优先级排行榜/延迟提醒。
+5. Stream 处理任务完成通知。
+6. Consumer Group、ACK、Pending 恢复和幂等。
+7. Lua 实现锁释放和滑动窗口限流。
+8. Sentinel 或 Cluster 客户端连接实验。
+9. Actuator/Micrometer 记录命中、延迟、失败和队列 lag。
+10. Testcontainers 集成测试和故障注入。
+
+### 184. 推荐 Key
+
+```text
+task:v1:detail:{taskId}
+task:v1:user:{userId}:recent
+task:v1:leaderboard
+task:v1:delayed
+task:v1:events
+task:v1:rate:{userId}
+task:v1:lock:{taskId}
+```
+
+Cluster 需要多 Key 原子操作时，重新设计 hash tag，不能只看命名美观。
+
+### 185. 开发顺序
+
+1. 保持数据库为事实来源。
+2. 实现无缓存正确业务。
+3. 加 Cache-Aside 和命中指标。
+4. 注入缓存删除失败并设计恢复。
+5. 加计数、限流和延迟任务。
+6. 加 Stream 消费和幂等。
+7. 测试故障切换、重复消息和过载。
+8. 分析 SLOWLOG、内存、大 Key 和命中率。
+
+### 186. 验收标准
+
+- 所有临时 Key 有合理 TTL。
+- 无生产 KEYS/SMEMBERS 全量扫描大集合。
+- 无 Java 原生序列化长期缓存。
+- Cache miss 不会无界冲击数据库。
+- 锁使用 token、租约、Lua 和业务幂等。
+- Stream 消费成功后 ACK，并能恢复 pending。
+- 连接池、超时和重试有边界。
+- Redis 故障时 fail-open/closed 策略明确。
+- Redis 不保存唯一不可恢复的核心事实。
+- 指标能区分命中、过期、淘汰、超时和故障。
+
+---
+
+## 三十三、练习题
+
+### 187. 数据结构练习
+
+1. 用 Bitmap 实现月签到。
+2. 用 Set 实现共同关注。
+3. 用 ZSet 实现排行榜和翻页。
+4. 用 HyperLogLog 统计 UV，并与精确 Set 比较。
+5. 用 Geo 查询五公里内门店。
+
+### 188. 原子性练习
+
+1. 用 WATCH 实现余额乐观更新并制造冲突。
+2. 用 Lua 实现库存扣减，不允许小于零。
+3. 实现 token 分布式锁并验证旧持有者不能误删。
+4. 用 Pipeline 对比 1000 次独立 RTT。
+
+### 189. 缓存练习
+
+1. 复现穿透、击穿、雪崩。
+2. 实现 single-flight 热点重建。
+3. 为 TTL 添加抖动。
+4. 模拟数据库更新后缓存删除失败。
+
+### 190. 高可用练习
+
+1. 建主从并观察复制 offset。
+2. 搭 Sentinel，模拟 Master 故障。
+3. 建 Cluster，计算 slot 与 hash tag。
+4. 制造 CROSSSLOT 并修复模型。
+
+### 191. Stream 练习
+
+1. 创建消费者组并消费/ACK。
+2. 消费者崩溃后 claim pending。
+3. 让消息重复投递并验证幂等。
+4. 设置修剪策略并监控 lag。
+
+---
+
+# 第五部分 面试机制与验证补充
+
+## Redis 深挖 1：原子执行为何不等于出错回滚？
+
+Redis 命令、事务和 Lua 的原子边界需要分别理解。MULTI/EXEC 执行期间其他客户端命令不会穿插，但执行期某条命令类型错误不意味着之前的写入全部撤销；Lua 脚本运行中报错也不能假定已经执行的写入会回滚。
+
+因此脚本先校验参数、类型和前置条件，再执行写入，并限制运行时间。Pipeline 主要减少网络往返，不自动把多条命令组成互不穿插的原子操作。[Redis Transactions](https://redis.io/docs/latest/develop/using-commands/transactions/)。
+
+## Redis 深挖 2：锁过期后，旧持有者为何仍可能写入？
+
+锁值随机 token 与比较删除脚本，可以避免误删别人的锁，但不能阻止暂停后恢复的旧持有者继续操作外部资源。租约续期也不能保证进程永不暂停。需要严格排除旧写时，由资源端原子校验单调递增的 fencing token，或用数据库条件更新等机制维护业务不变量。
+
+异步复制与故障转移还可能丢失刚确认的锁或计数。WAIT 增加复制确认程度，但不能单独把系统提升为任意故障下的强一致存储。面试时应说明锁保护的是效率还是资金/库存正确性，再选择方案。
+
+## Redis 深挖 3：SCAN、Stream 与内存上限的隐藏条件
+
+SCAN 的 COUNT 是工作量提示，不保证每次返回固定数量；完整迭代可能重复返回键，处理应幂等。遍历期间变动的数据也不构成稳定快照。
+
+Stream 的 XACK 移除消费组待确认状态，并不等于删除原消息；还要考虑修剪、PEL 恢复、claim、消费者宕机与幂等。Pub/Sub 没有这种持久待确认语义，不能靠订阅重连恢复断线期间的全部消息。
+
+maxmemory 不是 Redis 进程 RSS 的绝对上限。复制/AOF 缓冲、碎片、fork/COW 与容器限制都影响预算。压测应在持久化和复制启用的真实配置下进行，不把纯 GET 的单机测试当成完整容量结论。
+
+# 第六部分 缓存与数据库协作的学习入口
+
+本文负责 Redis 本身的机制、命令、Java 集成与运维；Cache-Aside 的竞态、事务提交后失效、CDC、Outbox、故障注入与商品/库存案例统一见 [Redis 与数据库协作方式详细教学](./Redis与数据库协作方式详细教学.md)。不再在两份教程重复维护同一套商品查询与缓存删除代码。
+
+学习顺序：先完成本文基础与 Java 实验，再进入协作专题，最后用真实数据库和 Redis 验证并发时序。缓存中的库存展示不替代数据库条件扣减；提交后删缓存也不意味着严格一致。
+
+# 官方资料
+
+- [Redis Documentation](https://redis.io/docs/latest/)
+- [Redis Data Types](https://redis.io/docs/latest/develop/data-types/)
+- [Redis Persistence](https://redis.io/docs/latest/operate/oss_and_stack/management/persistence/)
+- [Redis Replication](https://redis.io/docs/latest/operate/oss_and_stack/management/replication/)
+- [Redis Sentinel](https://redis.io/docs/latest/operate/oss_and_stack/management/sentinel/)
+- [Redis Cluster](https://redis.io/docs/latest/operate/oss_and_stack/management/scaling/)
+- [Spring Data Redis](https://docs.spring.io/spring-data/redis/reference/)
+- [Redis Licenses](https://redis.io/legal/licenses/)
+
+命令、客户端 API、模块整合和许可证会随 Redis 版本变化，部署前以目标版本官方文档为准。

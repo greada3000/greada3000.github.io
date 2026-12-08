@@ -1,5 +1,7 @@
 # Java Spring Boot 详细学习教程
 
+> **2026-12-08 修订**：已补充面试深挖专题，细化原理、适用边界、常见追问与验证练习，并修正部分版本相关示例。建议完成基础章节后阅读文末专题。
+
 > 适合人群：已掌握 Java、Maven、Spring IoC/DI、HTTP、SQL 和基本测试。  
 > 学习目标：理解 Spring Boot 的启动、自动配置和生产化机制，能够独立构建、测试、监控和部署后端应用。  
 > 版本基准：Spring Boot 4.x、Java 17+。Boot 3 的核心概念相同，但部分包名、依赖和测试 API 有差异。  
@@ -569,13 +571,13 @@ Starter 是协调好的依赖集合：
 ```xml
 <dependency>
     <groupId>org.springframework.boot</groupId>
-    <artifactId>spring-boot-starter-web</artifactId>
+    <artifactId>spring-boot-starter-webmvc</artifactId>
 </dependency>
 ```
 
 常用 Starter：
 
-- `spring-boot-starter-web`
+- `spring-boot-starter-webmvc`
 - `spring-boot-starter-validation`
 - `spring-boot-starter-jdbc`
 - `spring-boot-starter-data-jpa`
@@ -588,7 +590,7 @@ Starter 是协调好的依赖集合：
 
 ```bash
 ./mvnw dependency:tree -Dincludes=com.fasterxml.jackson.core
-# spring-boot-starter-web
+# spring-boot-starter-webmvc
 # ├── spring-boot-starter-json
 # │   ├── jackson-databind          ← JSON 序列化(你一行没配就有了)
 # │   ├── jackson-datatype-jdk8     ← Optional 支持
@@ -802,7 +804,7 @@ ObjectMapper objectMapper() { ... }
 
 直接替换框架 Bean 可能失去 Boot 已安装的模块和定制器。很多场景应使用 Builder Customizer 或配置属性进行增量定制。
 
-实例：替换 vs 定制的对照实验（错误写法会丢掉什么）。
+实例：替换 vs 定制的对照实验。下面是 **Boot 3 / Jackson 2 的历史写法**，用于理解配置接管；Boot 4 默认方案见后面的「版本边界与面试深挖」，不要直接混用两代 API。
 
 ```java
 // ✗ 反例: 整个 ObjectMapper 扔进去
@@ -1812,7 +1814,7 @@ JSON 日志便于机器查询。字段应稳定，包括 timestamp、level、log
 
 ## 45. 内嵌服务器
 
-`spring-boot-starter-web` 通常提供内嵌 Servlet 服务器。应用可直接：
+`spring-boot-starter-webmvc` 通常提供内嵌 Servlet 服务器。应用可直接：
 
 ```bash
 java -jar task-api.jar
@@ -1844,7 +1846,7 @@ curl -i localhost:8080/api/tasks/1
 <!-- 换 Undertow: 排除 tomcat, 引入 undertow starter -->
 <dependency>
     <groupId>org.springframework.boot</groupId>
-    <artifactId>spring-boot-starter-web</artifactId>
+    <artifactId>spring-boot-starter-webmvc</artifactId>
     <exclusions>
         <exclusion>
             <groupId>org.springframework.boot</groupId>
@@ -1972,7 +1974,7 @@ public record TaskResponse(
 ```
 
 ```java
-// 定制③ Customizer(全局加复杂规则, 第 22 节模式):
+// 定制③ Boot 3 / Jackson 2 历史写法(全局加复杂规则, 第 22 节模式):
 @Bean
 Jackson2ObjectMapperBuilderCustomizer jacksonCustomizer() {
     return builder -> builder
@@ -4147,7 +4149,7 @@ AOT 处理后:
   启动 = "按清单实例化" — 1~3s 级, 且为 CDS/Native 铺路
 ```
 
-代价与纪律：**运行时不能再动态注册 Bean**（AOT 时刻冻结了 Bean 图）——`context.registerBean(...)`、运行时条件变化这类代码在 AOT 模式下失效；Profile 影响的 Bean 差异要在构建时确定。这也是 CDS/AOT 缓存（Spring Boot 3.3+ 一条龙支持，Java 21+）与 Native 共用的前置工序。
+代价与纪律：Spring AOT 对构建期分析的 Bean 图和条件有约束，Profile 导致的 Bean 装配差异等需要在构建阶段考虑。运行期动态注册和反射不能假定在 AOT/Native 模式下仍按普通 JVM 方式工作，应按所用模式验证并补齐提示。JVM CDS 与 JVM AOT 缓存是另一层机制，并不普遍要求先执行 Spring AOT；Boot 对不同版本的集成流程也要分别核对。
 
 ## 99. Native Image
 
@@ -4899,6 +4901,149 @@ public record CreateTaskRequest(
 ```
 
 每天两小时建议：30 分钟理解机制，60 分钟编码，20 分钟观察条件报告/日志/指标，10 分钟复盘。掌握 Spring Boot 的标准不是“启动成功”，而是能说明某个 Bean 为什么存在、某项配置来自哪里、应用为何健康或不健康，以及它怎样被安全地构建和部署。
+
+---
+
+# 版本边界与面试深挖
+
+> 2026-12-08 补充。默认使用 Boot 4.0 / Spring 7 的 Servlet 应用。历史 Boot 3 示例只用于比较；依赖、导包和 Jackson 配置应按同一条版本线选择，不能只修改 parent 版本。
+
+## Boot 深挖 1：Boot 3 升级 4，哪些差异需要实际检查？
+
+| 检查项 | Boot 3 常见代码 | Boot 4 默认方向 |
+|---|---|---|
+| MVC starter | spring-boot-starter-web | 推荐 spring-boot-starter-webmvc |
+| JSON 实现 | Jackson 2 ObjectMapper | Jackson 3 JsonMapper |
+| JSON 包 | com.fasterxml.jackson.databind | tools.jackson.databind |
+| Jackson 注解 | com.fasterxml.jackson.annotation | 仍使用此注解包，不能全局替换前缀 |
+| JSON 定制 | Jackson2ObjectMapperBuilderCustomizer | JsonMapperBuilderCustomizer |
+| MVC 测试包 | org.springframework.boot.test.autoconfigure.web.servlet | org.springframework.boot.webmvc.test.autoconfigure |
+| Mock Bean | 旧代码 @MockBean | Spring Test 的 @MockitoBean |
+
+旧 starter 在迁移阶段是否仍有兼容别名，与「新项目推荐使用哪个 starter」是两个问题。不要把所有旧依赖一概说成一定无法解析。Boot 4 的模块拆分还要求检查测试依赖，MVC 测试可使用 `spring-boot-starter-webmvc-test`，不能假设一个基础测试 starter 自动包含所有技术栈的切片。
+
+Boot 4 的 Servlet 基线为 Servlet 6.1、Jakarta EE 11；仍要求至少 Java 17。部署到外部容器时也要核对容器能力。升级流程建议先到 Boot 3.5 的合适维护版本并消除弃用 API，再迁移 4.0，完整运行编译、契约测试与部署验证。[Boot 4.0 Migration Guide](https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-4.0-Migration-Guide)。
+
+## Boot 深挖 2：Jackson 3 应怎样定制？
+
+**结论**：优先定制 Boot 已配置的 builder；手动创建全新 mapper 等于接管一部分配置责任。前文第 22、48 节中的 Jackson2ObjectMapperBuilderCustomizer 和 JavaTimeModule 属于 Jackson 2 路径。
+
+下面是 Boot 4 / Jackson 3 的增量定制示例，开启未知属性检查后必须评估旧客户端的兼容性：
+
+```java
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.boot.jackson.autoconfigure.JsonMapperBuilderCustomizer;
+import tools.jackson.databind.DeserializationFeature;
+
+@Configuration(proxyBeanMethods = false)
+public class JsonConfiguration {
+    @Bean
+    JsonMapperBuilderCustomizer strictInput() {
+        return builder -> builder.enable(
+                DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
+    }
+}
+```
+
+Jackson 3 的 mapper 采用 builder 组织配置，不要照搬 Jackson 2 的可变 ObjectMapper 初始化链。Java 时间支持与相关模块组织也有变化，不应机械地给新 mapper 添加旧 JavaTimeModule。
+
+**日期追问**：LocalDateTime 不包含时区，配置 Asia/Shanghai 不能让它自动成为一个全球唯一时刻。跨时区 API 更适合用 Instant 或带偏移量的时间类型，并明确格式、精度及数据库存储语义。
+
+**验证**：用同一个由容器注入的 mapper 测试未知字段、枚举、时间、null、数字精度，再通过真实 MVC 接口测试。否则可能只测了单独 new 出来的 mapper，与线上转换器不是同一个配置。参考：[Boot 4 MVC 的 JSON 定制](https://docs.spring.io/spring-boot/4.0/how-to/spring-mvc.html)。
+
+## Boot 深挖 3：自动配置怎样做到“有默认，也允许覆盖”？
+
+**机制**：启动阶段导入自动配置候选，依据 classpath、配置项、应用类型和已有 Bean 等条件决定注册哪些定义。Starter 负责引入协调依赖，AutoConfiguration 负责条件式装配，两者不是同一个东西。
+
+现代 Boot 的自动配置候选登记在：
+
+```text
+META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports
+```
+
+旧教程用 spring.factories 注册 EnableAutoConfiguration 的做法不能原样用于现代自动配置注册。不过 spring.factories 仍可用于其他受支持的扩展点，不能说这个文件整体已经毫无用途。
+
+`@ConditionalOnMissingBean` 表达配置退让，依赖正确的处理顺序和可见 Bean 定义；它不是运行中每次请求都执行的 if。用户配置通常先于自动配置处理，自动配置之间还可声明顺序。
+
+**追问：AutoConfigureAfter 能保证数据库先连接成功吗？** 不能。自动配置类处理顺序、Bean 创建依赖、应用生命周期与外部服务就绪是不同层次。通过构造器依赖表达对象顺序，通过健康检查与启动策略表达外部依赖，不能用一个排序注解包办。
+
+**排障证据**：使用 `--debug` 的条件报告，查到具体自动配置与条件的命中/不命中原因；再查依赖树和用户 Bean，避免靠排除一长串自动配置掩盖根因。
+
+## Boot 深挖 4：启动流程，哪些工作应该放在哪个阶段？
+
+```text
+SpringApplication.run
+ → 准备环境与配置来源 → 创建并准备 ApplicationContext
+ → refresh：定义解析、后处理、单例初始化与 Web 服务器生命周期
+ → ApplicationRunner / CommandLineRunner
+ → 启动完成与就绪状态相关事件
+```
+
+这是阶段主线，服务器初始化与开始接收请求的具体事件顺序应核对所用版本。不能仅看到端口日志就认定全部 Runner 和预热已完成。
+
+构造器适合保存必要依赖与轻量不变量，不宜执行长时间网络请求。Runner 适合明确的启动任务，但任务失败、重试、耗时预算和是否阻止就绪都应有设计。多个实例各执行一次 Runner，不等于集群中只执行一次；数据库迁移和初始化任务需要协调与幂等。
+
+**追问：启动慢就开启 lazy-initialization？** 延迟创建能缩短部分启动路径，却可能把缺配置、Bean 初始化失败和首请求延迟转移到线上。应同时度量首次请求和稳态性能，不能只比较启动日志中的秒数。
+
+## Boot 深挖 5：配置“没生效”应按什么顺序查？
+
+不要只检查 application.yml 中是否有这个键。检查最终属性来源、激活 profile、配置导入、绑定目标、类型转换与校验，再检查该配置实际作用的组件是否由 Boot 创建。
+
+在常见非测试部署中，命令行参数通常能覆盖配置文件，环境变量也能覆盖配置数据；但完整优先级还包括系统属性、JSON 配置、测试覆盖等。相同属性存在于多个来源时，要查 property origin，不能把几条简化规则当成完整顺序表。
+
+```java
+// 示例：只保证非空，不会自动验证 URL 格式或连接是否可达。
+@org.springframework.boot.context.properties.ConfigurationProperties("partner")
+@org.springframework.validation.annotation.Validated
+public record PartnerProperties(
+        @jakarta.validation.constraints.NotBlank String baseUrl) {}
+```
+
+还需要通过配置属性扫描或 EnableConfigurationProperties 注册该类型。缺少校验实现、漏掉注册或缺少 @Validated，都会让预期的启动检查落空。
+
+**追问：用了 optional: 导入就安全吗？** 它允许某个配置资源缺失，不保证后续业务必须的属性存在。必要的密钥、目标地址和功能条件仍要 fail-fast 校验；避免给生产密钥设置容易误用的开发默认值。[Externalized Configuration](https://docs.spring.io/spring-boot/4.0/reference/features/external-config.html)。
+
+## Boot 深挖 6：测试切片和全量启动各能证明什么？
+
+WebMvcTest 适合验证映射、绑定、校验、JSON 与安全规则等 Web 行为，不自动证明真实数据库、事务和完整自动配置正确。MockitoBean 替换协作者后，应承认这部分业务依赖没有被集成验证。
+
+DataJpaTest 常在测试事务中运行，可能使用嵌入式数据库。数据库方言、锁、索引与事务行为敏感的场景应使用目标数据库容器，并明确是否替换 DataSource。
+
+SpringBootTest 加随机端口是进程内真实 HTTP 集成路径：测试线程的事务不会自动传播到服务器请求线程。测试结束时回滚测试事务，不能清除服务器已经提交的写入；应使用隔离数据、显式清理或可重复初始化策略。
+
+**追问：MockMvc 测试都通过了，为什么部署后 502？** MockMvc 不覆盖真实监听端口、反向代理、TLS、容器内存和探针配置。测试层级应按风险补齐，而非只追求测试数量。
+
+## Boot 深挖 7：liveness 与 readiness 为何不能共用“数据库健康”？
+
+**结论**：liveness 回答实例是否需要重启；readiness 回答当前是否适合接收流量。共享数据库短暂异常时让所有实例 liveness 失败，可能形成无效的重启风暴。
+
+readiness 是否依赖数据库要按业务退化能力决定，不能假设 Boot 默认已经把所有外部依赖加入 readiness。健康状态、健康组、端点暴露与平台探针是不同配置，必须逐一验证。
+
+管理端口独立时，还存在「管理端口正常、业务端口不可用」的假健康。可以按版本配置主服务端口上的探针路径，并在真实业务监听路径上演练故障。
+
+Actuator 的 env、configprops、heapdump 等具有信息与资源风险。要同时限制网络、身份授权和端点暴露；脱敏不是公开所有端点的理由。指标标签也不能直接采用用户 id、完整 URL 等无界高基数字段。
+
+## Boot 深挖 8：虚拟线程、连接池与优雅停机如何一起设计？
+
+启用虚拟线程不等于增加数据库连接数，也不等于解决限流。虚拟线程把大量等待中的任务表达得更便宜，但每个请求仍可能占用对象、连接、缓冲和下游配额。CPU 密集任务仍受核心数约束。
+
+Boot 开启虚拟线程后，部分自动配置的执行器模型会变化；不要继续假定传统池的 core-size、max-size 和 queue-capacity 对该执行器仍然有效。确认实际 Bean、线程类型及自定义执行器是否使自动配置退让，并在入站或下游设置容量控制。
+
+**停机链路**：实例摘流/变为不就绪 → 停止接收新工作 → 在预算内等待在途请求及任务 → 关闭资源 → 退出。代理摘流传播、服务器优雅停机和平台 termination grace period 要协调。
+
+`spring.lifecycle.timeout-per-shutdown-phase` 是每个关闭阶段的预算，不应直接解读为整个 JVM 的总退出时限。强制退出不会自动补偿已经发出的支付、消息或邮件；业务仍需幂等、持久化状态和恢复流程。
+
+## Boot 深挖 9：四种“优化启动”技术不要混淆
+
+| 技术 | 主要作用层 | 需要说明的边界 |
+|---|---|---|
+| 延迟 Bean 初始化 | Spring 运行期创建时机 | 可能推迟失败和首请求成本 |
+| Spring AOT | 构建期分析、生成 Bean 注册与提示 | 依赖构建时可知配置，需检查动态能力 |
+| JVM CDS / AOT 缓存 | JVM 启动与预热 | 仍运行在 JVM，缓存与版本/应用有关 |
+| GraalVM Native Image | 原生可执行文件 | 闭世界分析、反射/资源提示及不同诊断方式 |
+
+**验证练习**：固定同一应用、机器与数据集，比较冷启动、就绪时间、首请求、稳态吞吐、P99、RSS 和镜像大小。某次启动更快不代表总成本更低，也不能用开发模式热缓存结果代表冷启动。
 
 ---
 
