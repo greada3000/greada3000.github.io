@@ -20,6 +20,5 @@ sidebar: false
 
 这些文档记录项目需求与实施方案：
 
-- [StudyPilot：Python 智能学习 Agent](/study/studypilot-python/)
 - [StudyPilot：智能学习 Agent](/study/studypilot/)
 - [TaskHub：项目需求说明书](/study/taskhub/)

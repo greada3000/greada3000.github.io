@@ -14,8 +14,8 @@ next: false
 ## Agent 与项目实践
 
 - [Agent 开发详细学习路线：从入门到生产实践 · 12 段](/study/agent-guide/)
-- [StudyPilot 智能学习 Agent 项目设计与实施计划：Java / Python 双路线 · 9 段](/study/studypilot/)
-- [TaskHub 团队任务协作系统需求说明书 · 6 段](/study/taskhub/)
+- [StudyPilot 智能学习 Agent 项目设计与实施计划：Java / Python 双路线 · 13 段](/study/studypilot/)
+- [TaskHub 团队任务协作系统需求说明书 · 8 段](/study/taskhub/)
 
 ## Java 基础与工程
 

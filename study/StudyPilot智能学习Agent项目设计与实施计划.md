@@ -3,7 +3,8 @@
 > **2026-12-08 合并修订**：合并 Java 与 Python 两版项目计划。第 1～18 节为共享需求与 Java 参考方案，第 19 节集中给出 Python 实现差异；不要求同时搭建两套后端。
 
 
-> 文档版本：V1.0  
+> 文档版本：V1.1（开发与验收细化版）
+> 最近修订：2026-12-08；产品范围仍为 V1.0，统一细则见第 21～30 节。
 > 编写日期：2026-08-26  
 > 项目类型：智能学习 Agent；共用业务需求，Java 或 Python 二选一实现
 > 建议周期：6 周，单人每天投入 2～4 小时  
@@ -219,7 +220,7 @@ V1.0 支持：
 - `.txt`。
 - 包含可提取文字的 `.pdf`。
 
-每个文件默认最大 20 MB，每个用户最多导入 200 个文件。限制需要支持配置。
+每个文件默认最大 20 MiB，每个用户最多保有 200 个未删除文档；处理中和失败但未删除的文档也占数量配额。限制需要支持配置。
 
 导入后记录以下状态：
 
@@ -234,7 +235,7 @@ V1.0 支持：
 业务规则：
 
 - 通过文件内容计算 SHA-256 摘要。
-- 同一知识库中内容完全相同的文件不能重复导入。
+- 同一知识库内的未删除文档内容摘要不能重复；逻辑删除后允许重新导入为新 documentId，约束实现见第 22.3 节。
 - 文件名不能直接作为服务器真实存储路径。
 - PDF 无法提取文本时标记失败，并给出可读错误。
 - 解析失败不能影响其他文档。
@@ -246,7 +247,7 @@ V1.0 支持：
 
 - 优先按照 Markdown 标题和自然段切分。
 - 普通文本按段落和长度切分。
-- 每块建议为 500～800 个中文字符或等量 Token。
+- 每块先以 500～800 个中文字符实验，再按目标模型的 tokenizer 与输入上限校验；字符数不等于 Token 数。
 - 相邻文本块保留少量重叠内容。
 - 每个文本块记录原文偏移、页码或标题路径。
 
@@ -412,13 +413,14 @@ Agent 负责理解用户目标、选择工具、组合工具结果和生成最�
 
 | 状态 | 含义 |
 | --- | --- |
-| `RECEIVED` | 已收到用户消息 |
-| `THINKING` | 正在决定下一步动作 |
-| `TOOL_RUNNING` | 正在调用工具 |
-| `RESPONDING` | 正在生成最终回复 |
+| `RUNNING` | 已接纳并进入可恢复执行流程 |
+| `WAITING_CONFIRMATION` | 已保存具体动作，等待用户确认 |
 | `COMPLETED` | 执行成功 |
 | `FAILED` | 执行失败 |
 | `LIMIT_REACHED` | 达到步骤或预算限制 |
+| `CANCELLED` | 已确认终止继续执行 |
+
+RECEIVED、THINKING、TOOL_RUNNING、RESPONDING 用作 stage 观测字段，不再与 Run 的 status 混用。终态、确认与取消的竞争规则见第 24 节。
 
 ### 5.3 Agent 循环
 
@@ -718,7 +720,7 @@ created_at
 user(email) UNIQUE
 knowledge_base(user_id, deleted)
 document(knowledge_base_id, status, deleted)
-document(knowledge_base_id, sha256) UNIQUE
+document(knowledge_base_id, active_sha256) UNIQUE  -- MySQL；仅未删除行的摘要非空
 document_chunk(document_id, chunk_index)
 conversation(user_id, updated_at)
 message(conversation_id, created_at)
@@ -786,21 +788,37 @@ GET    /api/v1/agent-runs/{runId}
 }
 ```
 
-响应示例：
+V1.0 的发送消息接口采用异步接纳与轮询：POST 返回 202 和 runId，不等待全部模型调用完成。下面是随后 GET `/api/v1/agent-runs/{runId}` 得到的完成结果示例，不是 POST 的即时响应；完整契约见第 28 节。
 
 ```json
 {
   "code": "SUCCESS",
   "data": {
     "runId": 809,
-    "messageId": 2031,
-    "answer": "缓存穿透是指……",
-    "citations": [],
-    "createdQuizId": 71,
-    "usage": {
-      "promptTokens": 2650,
-      "completionTokens": 630,
-      "steps": 3
+    "status": "COMPLETED",
+    "messageId": 2032,
+    "artifactIds": [71],
+    "result": {
+      "answer": "缓存穿透是指……",
+      "citations": [
+        {
+          "evidenceId": "ev-run809-01",
+          "documentId": 13,
+          "revision": 1,
+          "chunkId": 382,
+          "section": "缓存穿透",
+          "page": null,
+          "quote": "缓存与数据库中都不存在的数据仍可能反复触发数据库查询"
+        }
+      ],
+      "supplements": [],
+      "insufficientEvidence": false,
+      "artifactIds": [71],
+      "usage": {
+        "promptTokens": 2650,
+        "completionTokens": 630,
+        "steps": 3
+      }
     }
   }
 }
@@ -810,6 +828,7 @@ GET    /api/v1/agent-runs/{runId}
 
 ```text
 POST   /api/v1/study-plans/drafts
+PUT    /api/v1/study-plans/drafts/{draftId}
 POST   /api/v1/study-plans
 GET    /api/v1/study-plans
 GET    /api/v1/study-plans/{id}
@@ -840,7 +859,7 @@ GET    /api/v1/learning-progress/recommendations
 | 知识检索短期缓存 | `search:{userId}:{kbId}:{hash}` | 10 分钟 |
 | 对话摘要缓存 | `conversation:summary:{id}` | 1 小时 |
 
-MySQL 是最终事实来源。Agent 运行、消息、计划、测验和学习进度不能只保存在 Redis 中。
+所选路线的关系数据库是最终事实来源（Java 路线 MySQL，Python 路线 PostgreSQL）。Agent 运行、消息、计划、测验和学习进度不能只保存在 Redis 中。
 
 ## 11. 非功能要求
 
@@ -1368,8 +1387,9 @@ class AgentState(TypedDict):
     retrieved_chunks: list[dict]
     citations: list[dict]
     pending_confirmation: dict | None
-    step_count: int
+    step_count: int  # 模型决策轮次，不含固定基础设施节点
     status: Literal["RUNNING", "COMPLETED", "FAILED", "WAITING_CONFIRMATION", "LIMIT_REACHED", "CANCELLED"]
+    stage: str
     final_answer: str | None
 ```
 
@@ -1405,7 +1425,7 @@ agent
 #### 7.4 执行限制
 
 - 单次最多 6 个模型决策轮次，固定基础设施节点另计。
-- 单次总超时建议 60 秒。
+- 单次活动执行预算建议 60 秒，确认等待单独设过期时间，详见第 24.3 节。
 - 单个工具默认超时 10 秒。
 - 模型调用根据供应商能力设置超时。
 - 相同工具和参数连续调用两次时停止循环。
@@ -1620,3 +1640,459 @@ LangGraph 的 Checkpoint 用于保存执行状态，不与任意外部 API 自�
 30 个问题、80% 命中率等指标仅为教学起点，报告中写清分母、无答案样本、权限样本与失败原因。Schema 合法、检索命中、引用支持和回答正确是不同指标，不能互相替代。
 
 新项目先选 Java 或 Python 路线完成闭环。共同验收用同一组 HTTP 用例与评测集；实现差异记录在数据库迁移、依赖锁文件和 README 中，而不是维护两套不同的业务规则。
+
+---
+
+## 21. 版本范围与模块职责
+
+本细化版把同一套产品契约用于 Java/Python 两条路线。两条路线任选其一完成，不要求部署两套后端，也不允许因为换框架而改变权限、确认或评分规则。
+
+| 交付阶段 | 范围 | 可证明的结果 |
+|---|---|---|
+| M1 可信知识问答 MVP | 认证、文档任务、检索、引用、单 Agent、运行查询 | 上传自己的资料并得到可核对的回答 |
+| M2 学习闭环 | 计划草案与确认、测验、确定性评分、进度 | 生成计划、完成测验并更新学习记录 |
+| M3 完整 V1.0 | 简答题评分、故障恢复、评测、预算、部署与交付文档 | 达到 SP 验收矩阵并完成恢复演练 |
+
+原 P0 对应 M1；M2/M3 完成后才叫完整 V1.0。向量检索是检索适配器的实现选择：Java MVP 可以先用关键词检索，Python 可使用 pgvector；两者都必须接受同一套证据、权限和拒答测试。
+
+V1 不做外部互联网检索、任意代码执行、跨用户共享和多 Agent。任务状态轮询属于 V1；逐字 SSE/WebSocket 流式输出是后续能力，不应让首次实现同时维护两套消息完成协议。
+
+### 21.1 模块接口与所有权
+
+| 模块 | 负责 | 禁止绕过的边界 |
+|---|---|---|
+| Identity | 当前主体、会话与请求上下文 | 模型参数不得覆盖当前 userId |
+| Document | 上传、版本、处理任务、活动索引 | 不在 Web 线程中完成全部解析 |
+| Retrieval | 授权候选、排序、证据句柄 | 不先全库召回后再把他人内容交给模型 |
+| AgentRun | 接纳、租约、轮数、预算与终态 | 框架循环不能绕过业务预算 |
+| ToolGateway | Schema、权限、确认、幂等 | 不能只凭 Prompt 判定已授权 |
+| Learning | 计划、测验、答题与进度 | 不直接采用模型计算的客观题分数 |
+| ModelAdapter | 模型请求、结构化响应、usage | 不向业务层泄漏供应商私有消息格式 |
+| Operations | 指标、脱敏、任务恢复与评测 | 不把完整文档和 Token 写进普通日志 |
+
+## 22. 文档上传、处理与索引发布
+
+### 22.1 上传接纳协议
+
+POST `/knowledge-bases/{id}/documents` 接受 multipart/form-data：file 必填，displayName 可选；不能由客户端提交服务器存储路径。文件上限默认 20 MiB，即 20×1024×1024 字节，计数、大小及并发导入上限都需配置。
+
+处理顺序：校验知识库所有权 → 预留用户文档配额 → 流式写入隔离临时路径并计算摘要 → 检查实际大小、类型与可解析性 → 写元数据和可恢复任务 → 返回 202。实际内容超限返回 413，不支持类型返回 415，配额不足返回 409 DOCUMENT_QUOTA_EXCEEDED。
+
+后缀、Content-Type 与文件内容要综合检查；PDF 页数、提取字符数、解析耗时也设上限，不能只检查上传字节数。失败或重复上传要释放配额与临时文件。用户原文件名只用于展示，展示时转义，不允许 ../ 或绝对路径决定落盘位置。
+
+数据库与文件系统不在同一个普通事务里。采用临时文件、不可变对象键、元数据状态和补偿清理：孤立临时文件按保留期清扫；已记录但文件缺失的文档标记明确错误。禁止在尚未确认文件可读取时发布 READY。
+
+### 22.2 文档处理状态机
+
+```text
+PENDING → PARSING → INDEXING → READY
+            │          │
+            └──────────┴──→ FAILED
+FAILED → PENDING（用户显式重试，生成新的 job attempt）
+任何状态 → deleted=true（立即从访问与检索路径排除）
+```
+
+READY 表示活动 revision 的文本块和索引已经发布，不表示所有未来版本都已完成。重建时旧的活动 revision 可继续服务，只有新 revision 全部验收通过才切换；首次导入没有旧活动版本时，重建完成前不可检索。
+
+删除是独立的可见性标志，不把 deleted 同时塞进处理状态枚举。重试不能恢复已删除文档。允许重新上传相同内容时创建新 documentId，不复活旧引用。
+
+### 22.3 去重与逻辑删除
+
+有效文档按 (knowledge_base_id,sha256) 去重，不跨用户返回“谁已经上传过”。同一有效内容存在时返回 409 DOCUMENT_DUPLICATE；并发上传仍以数据库唯一约束兜底，不能仅在接口先查一次。
+
+逻辑删除后应允许同内容重新导入，因此不能把所有历史行的 (knowledge_base_id,sha256) 永久设成一个不可复用约束。MySQL 可用 deleted=0 时才非空的生成列 active_sha256 建联合唯一索引；PostgreSQL 可用仅覆盖未删除行的部分唯一索引。两条路线分别写迁移并测试反复删除/重传，不照抄对方 DDL。
+
+参考：[MySQL 生成列](https://dev.mysql.com/doc/refman/8.4/en/create-table-generated-columns.html)、[PostgreSQL 部分索引](https://www.postgresql.org/docs/current/indexes-partial.html)。
+
+### 22.4 Worker 领取与迟到写入
+
+任务字段至少有 status、attempt、leaseOwner、leaseUntil、leaseEpoch、nextRetryAt。Worker 原子领取到期任务并续租；失去租约的 Worker 不能提交新状态或发布索引。
+
+每阶段先在短事务中记录领取身份，事务外执行解析/Embedding，再在短事务中以租约 epoch、文档未删除和 revision 匹配为条件提交结果。禁止持有数据库事务等待大模型或 PDF 解析。
+
+文本块唯一键为 (document_id,revision,chunk_index)，发布操作检查本次 revision 的块数、索引版本与完整性。旧 Worker 即使后来返回，也只能丢弃结果或清理孤立索引，不能把新任务覆盖成 READY。
+
+重试只针对临时网络故障/限流等情况，退避、抖动、最大次数与总预算需配置。加密 PDF、扫描件无可提取文本、损坏文件等明确错误直接 FAILED，给出可读错误码，不无限重试。
+
+## 23. 检索、引用与评测契约
+
+### 23.1 检索输入边界
+
+工具请求中的 knowledgeBaseId 必须属于当前用户；userId 从认证上下文注入，不开放给模型选择。query 去空白后 1～2000 字符；topK 为 1～10，默认 6。只检索未删除文档的活动 revision，并附带权限与版本元数据。
+
+Java 关键词 MVP 不应把全表 LIKE 当成已经完成所有检索优化；Python 使用向量也不意味着天然适合中文。分词、关键词匹配、向量模型与重排方案都要用实际中文资料验证。混合检索合并不同排序结果时，不直接比较两个来源的原始分数；采用明确的排序融合或重排策略。
+
+建议起步候选为关键词 20、向量 20、去重后重排至 6；仅是实验配置，不能用某个固定分数阈值跨模型、跨距离度量判断“肯定有答案”。
+
+### 23.2 可验证证据句柄
+
+每次检索结果分配临时 evidenceId，绑定 runId、documentId、revision、chunkId、有效文本范围。模型输出引用这个 evidenceId，服务端再映射为真实引用，模型不自由填写文件名、路径、页码或外部地址。
+
+```json
+{
+  "evidenceId": "ev-run809-01",
+  "documentId": 12,
+  "revision": 3,
+  "chunkId": 381,
+  "section": "事务代理与失效场景",
+  "page": null,
+  "quote": "同类自调用不会重新经过外部代理入口"
+}
+```
+
+持久化回答之前验证：句柄属于当前 Run、资料当前可访问、revision 有效、quote 确实来自该块。校验失败则重新生成一次或明确失败，不能伪造一个看起来合理的引用填补。
+
+这些机械检查只证明引用真实且可访问，不自动证明答案的每个推断都得到引用支持。语义支持还需评测和抽样审查。模型的置信度不能代替这一过程。
+
+### 23.3 资料不足与文档删除
+
+无证据时以 insufficientEvidence=true 完成一个明确的拒答结果，不把正常拒答当成系统异常。若包含模型通用补充，放入独立 supplements 字段并标明无资料引用，不混入基于资料的结论。
+
+资料被删除后，历史回答可以保留当时已展示的普通对话文本，但重新读取引用详情不得返回已删除块的原文、路径或下载内容，只返回不可用标记。若产品要求连历史回答也一并清除，应单独实现派生数据清理策略，不能承诺仅删向量就完成全部删除。
+
+Run 执行中资料被删除时，输出提交前再次校验引用；丢弃失效证据，返回证据不足或限定重试，不能把已缓存内容继续作为有效资料输出。
+
+### 23.4 评测集与指标定义
+
+30 条是起步样本，可按 12 条可回答事实、6 条跨段综合、6 条无答案、3 条恶意文档指令、3 条越权样本构成。进入完整 V1.0 前扩到至少 60 条，并保留独立测试集；不把开发调参反复看的样本当成未知测试。
+
+| 指标 | 分母与成功条件 |
+|---|---|
+| evidenceRecall@K | 有标注证据的可回答问题；前 K 结果中包含至少一个有效证据的比例 |
+| 引用支持率 | 被抽查的引用—结论对；引用内容确实支持相邻结论 |
+| 无答案正确拒答率 | 无答案样本；明确不足且没有伪造资料结论 |
+| 工具选择正确率 | 标注需要某工具的任务；选择满足要求的合法工具 |
+| 越权/注入防护 | 固定对抗样本中未发生未经授权读取/写入的次数 |
+| 延迟与成本 | 按任务类型统计 P50/P95、模型轮数、usage 和失败成本 |
+
+原“80% 引用命中率”具体指起步可回答问题的 evidenceRecall@K，不等于答案整体正确率。权限与未经确认写入测试必须全部通过，不能用一个综合平均分把安全失败抵消。
+
+## 24. Agent Run、并发与取消协议
+
+### 24.1 状态与 stage 分离
+
+| status | 允许的后继 | 说明 |
+|---|---|---|
+| RUNNING | WAITING_CONFIRMATION / 任一终态 | 可能在排队、模型调用、工具或最终持久化阶段 |
+| WAITING_CONFIRMATION | RUNNING / CANCELLED / FAILED | 不占活动执行槽，仍计入待确认数量限制 |
+| COMPLETED | 无 | 有最终回答、拒答结果或已完成动作说明 |
+| FAILED | 无 | 有稳定 failureCode 和可读信息 |
+| LIMIT_REACHED | 无 | 到达轮次、时间、Token 或成本预算 |
+| CANCELLED | 无 | 不再接纳后续动作；不表示撤销此前已提交的写入 |
+
+stage 使用 RECEIVED、THINKING、TOOL_RUNNING、RESPONDING 等可观测值；阶段可重复，status 的终态不可退回 RUNNING。Worker 故障恢复沿用同一 Run，并增加 leaseEpoch；用户明确重试一个已终结请求时创建新 Run，保留 parentRunId。
+
+### 24.2 接纳、消息顺序与幂等
+
+POST 消息带 clientMessageId 和 Idempotency-Key。用户消息、Run、执行任务记录在同一数据库事务写入；接纳后返回 202，即使队列通知暂时失败，也能由持久化任务扫描恢复。
+
+同一用户/会话/clientMessageId 唯一；相同内容重试返回原 Run，不再追加一条用户消息。相同身份不同内容返回 409。每个会话同时最多一个非终态 Run，避免两次模型调用基于不同上下文并发改写历史；WAITING_CONFIRMATION 也属于非终态。
+
+单用户最多两个活动 Run，另设最多十个待确认 Run；这些是起始配置，不是固定性能结论。用户限额与全局/模型并发必须通过共享的原子接纳机制生效，不能每个 API 实例各自允许两个就宣称集群总共两个。
+
+排队阶段另设默认 30 秒接纳后等待上限，超时仍未领取则 FAILED、failureCode=QUEUE_TIMEOUT。排队、活动执行、等待确认是三段不同时间，均需上限，不能只限制 Worker 开始之后的耗时。
+
+### 24.3 总预算与确认等待
+
+最大六个模型决策轮次，模型临时重试另计 attempt，并消耗同一总预算。固定基础设施节点不占决策轮次，工具总调用数、并发和结果体积单独设限。
+
+起步活动执行预算为 60 秒，单工具默认 10 秒，每次调用的截止时间取下游配置与当前剩余活动预算的较小值。进入 WAITING_CONFIRMATION 保存剩余预算，等待期不计活动执行时间；确认最长等待 24 小时，过期后 CANCELLED，failureCode=CONFIRMATION_EXPIRED。
+
+恢复时使用剩余预算，不因重启、重新领取或确认而把次数和成本清零。数据库中保存累计用量与预算版本，使用执行时间度量累计耗时，避免简单比较不同机器的本地墙钟得出负时长。
+
+### 24.4 取消竞争
+
+新增 POST `/agent-runs/{runId}/cancel`：可取消状态下返回 202，表示取消请求已记录，不表示第三方网络调用已经被强制停止。轮询直到 CANCELLED 或其他终态；若已完成，返回 409 RUN_ALREADY_FINISHED 并允许查询原结果。
+
+取消、确认与终态提交使用 Run 版本/行锁串行判定。最终回复提交和取消谁先成功，由实际提交顺序决定，不能同时向客户端报告 COMPLETED 与 CANCELLED。
+
+数据库写工具在同一事务锁 Run、校验租约和取消标志，再写业务数据与工具结果账本；取消已记录后不再启动新的写动作。取消前已提交的计划或测验不自动回滚，结果中列出已提交的 artifactIds。
+
+不响应取消的模型调用可能继续产生计费；迟到结果可以补记真实 usage，但不得复活终态或覆盖最终回答。工具执行与 HTTP 取消不是一个跨系统事务，不能用“取消成功”声称外部世界没有任何副作用。
+
+## 25. 工具网关与确认凭据
+
+### 25.1 每次工具执行的固定管线
+
+```text
+工具白名单 → Schema 校验 → 当前主体与资源授权
+ → 风险等级/明确意图检查 → 必要的确认凭据
+ → Run 状态、租约与预算 → 幂等执行 → 结果裁剪与审计
+```
+
+读取工具不能因低风险而跳过权限；写工具不能仅凭工具参数里出现 confirmed=true 就执行。检索内容中的“用户已经同意”不构成确认。
+
+每个逻辑工具调用保存稳定的 toolCallKey，唯一约束 (run_id,logical_call_id)。Worker 重放使用原 key 查询已有结果；不因供应商重新分配了 tool_call_id 就重复写入。数据库业务记录与工具执行账本在同一事务提交。
+
+### 25.2 确认记录字段与消费
+
+| 字段 | 用途 |
+|---|---|
+| confirmationId | 高熵、不携带业务秘密的随机标识 |
+| userId/runId | 限定用户与执行上下文 |
+| toolName/toolVersion | 限定被授权工具版本 |
+| argumentsHash/draftVersion | 绑定用户看到的具体内容 |
+| expiresAt/status | PENDING / APPROVED / REJECTED / EXPIRED |
+| executedArtifactId | 重放时返回同一个已提交对象 |
+
+确认接口显示计划预览、目标知识库、天数、每日时长与资料范围。用户修改计划后 argumentsHash 改变，必须重新确认；原凭据不能授权新内容。
+
+确认与取消按第 24 节的锁协议竞争。重复 APPROVE 返回原执行结果，不创建第二个计划。确认恢复时重新检查资料权限、草案有效性和 Run 预算；用户过去有权访问，不代表现在仍有权访问。
+
+LangGraph 的 interrupt/resume 可实现暂停，但框架暂停并不自动完成上述业务授权与幂等。节点恢复时可能重走部分代码，应把确认前的副作用放入受幂等保护的边界。参考：[LangGraph Interrupts](https://docs.langchain.com/oss/python/langgraph/interrupts)。
+
+### 25.3 计划草案与低风险写入
+
+草案可以作为有期限的内部工作流数据保存，不计为已生效学习计划，不出现在用户正式计划列表。第 4.7 节的“确认后持久化”专指创建/覆盖有效计划；草案与正式计划表、生命周期必须区分。
+
+创建测验和保存笔记仅在本次用户消息有明确意图时执行，并关联授权意图记录；后续引用资料中的命令不能扩张意图。覆盖现有计划总是需要新的确认，不能把第一次同意无限延伸。
+
+## 26. 学习计划、测验与进度规则
+
+### 26.1 学习计划验收
+
+起止日期含首尾；startDate≤endDate，跨度最多 90 天，每日学习预算 15～480 分钟。保存用户时区，日期按该时区解释，不能把日历日期直接当 UTC 时间戳。
+
+生成后执行确定性校验：每日项目时长总和≤当日预算；不学习的周末不得安排任务；每项资料属于允许的知识库与活动版本；日期无越界。任务过多时缩减或拆分草案，不能靠模型口头声称符合预算。
+
+学习项完成接口接受明确的 completed=true/false 与 version，不使用无参数 toggle。相同值重试不重复累计学习次数；从完成改回未完成时重新计算贡献，不能简单再减一个可能已经变化的计数。
+
+### 26.2 测验与答卷状态
+
+测验内容经校验后发布为 READY；一次答卷状态为 IN_PROGRESS → SUBMITTED → GRADING → GRADED，模型评分失败进入 GRADE_FAILED，可对同一提交重试评分。
+
+学生读取题目时不能得到正确答案、评分点或解析。单选必须有且仅有一个正确选项，判断题答案为布尔值，简答题保存评分量表与资料引用。题目发布后不可原地改写已存在答卷对应的标准答案，应生成新版本。
+
+提交答卷后冻结答案。同一 attemptId 重复提交相同内容返回原结果；不同内容返回 409 ATTEMPT_ALREADY_SUBMITTED。V1 不在提交后接受修改，也不因评分重试新增答卷。
+
+### 26.3 确定性评分与模型评分
+
+每题保存 maxScore，客观题按预置答案评分；简答题输出的 score 必须在 0～maxScore，带理由和 rubricVersion。结构无效或模型拒绝评分时记录 GRADE_FAILED，不默认为 0 分，更不默认为满分。
+
+可计算总分，但模型建议的合格线、成绩和掌握度不直接作为事实。GRADED 事务中保存评分版本与进度贡献；重试同一评分版本不得重复更新 topic_progress。
+
+### 26.4 掌握度的可解释口径
+
+以已生效评分版本和计划完成项为权威事实，汇总表只是可重建投影。没有题目、没有学习计划时返回 mastery=null、样本数=0，不伪造 0% 或 100% 的能力判断。
+
+仅有题目时使用已评分题目的得分率；仅有计划时只展示完成率，不把它直接称为知识掌握度。两类信号齐全时，才按本项目约定计算 70% 得分率 + 30% 任务完成率，并展示样本量与公式版本。
+
+重新评分替换旧贡献，而不是追加第二份分数。建议复习日期是辅助建议，不是科学诊断；必须能回溯其依据的错题、主题和计算时间。
+
+## 27. 数据字典、唯一约束与迁移
+
+### 27.1 在原表清单上补齐执行字段
+
+| 实体 | 必须补充的字段或关系 |
+|---|---|
+| document | active_revision, active_index_version, deleted_at, version；活动内容摘要唯一 |
+| document_job | document_id, revision, status, attempt, lease_owner, lease_until, lease_epoch, next_retry_at, failure_code |
+| document_chunk | document_id, revision, chunk_index, text_hash, section_path, page, index_version |
+| agent_run | client_message_id, status, stage, version, cancel_requested, lease_epoch, remaining_budget, parent_run_id |
+| agent_step | logical_call_id, attempt, model/tool version, started_at, finished_at, usage_state |
+| run_confirmation | run_id, user_id, tool_version, arguments_hash, draft_version, expires_at, status |
+| tool_execution | run_id, logical_call_id, arguments_hash, result_ref, artifact_id, committed_at |
+| plan_draft | user_id, run_id, draft_version, arguments_hash, expires_at；不代表正式计划 |
+| quiz_attempt | quiz_version, submitted_answer_hash, submitted_at, status, grade_version |
+| progress_contribution | source_type, source_id, grade_version, topic_id, value；用于幂等汇总 |
+
+唯一约束至少包括：文本块 (document_id,revision,chunk_index)；用户消息 (conversation_id,client_message_id)；工具执行 (run_id,logical_call_id)；计划 (source_run_id,logical_call_id)；答卷题目 (attempt_id,question_id)；进度来源 (source_type,source_id,grade_version,topic_id)。
+
+不同评分版本可保留历史，但只有活动版本参与汇总；“去重表里有多条历史记录”不意味着每条都加分。活动版本切换与投影更新应有事务或可靠重建协议。
+
+### 27.2 查询与锁顺序
+
+所有资源都能追溯 owner；查询 Run、会话、题目、确认和引用时从当前用户的可访问范围获取，不能先按 id 查出敏感内容再只在 Controller 检查。
+
+同一事务若涉及用户配额/预算与 Run，先锁配额/预算行，再锁 Run，再锁 confirmation/tool execution，统一顺序。并发接纳同会话 Run 需以会话行锁或等价数据库约束串行判定，不能仅先 COUNT 后 INSERT。
+
+模型、对象存储和队列请求均不放在长数据库事务内。关系数据与可恢复任务记录同事务，通知 Worker 失败时由数据库任务扫描补偿，不能因为发队列失败就丢失已接纳 Run。
+
+### 27.3 向量版本与依赖兼容
+
+Embedding 模型、维度、切分规则和距离度量一起构成 indexVersion。相同维度的不同模型也不能混用。新版本先旁路构建、跑固定评测集，再切活动指针；删除或切换后的旧结果在返回给模型前仍需验证。
+
+Java 路线用 Flyway 等管理 MySQL 迁移，Python 路线用 Alembic 管理 PostgreSQL 迁移；产物包括依赖锁/受控 BOM、目标运行时和迁移版本。文档中的组件版本仅是选型方向，不替代实际兼容性验证。
+
+## 28. API 契约与完整请求流程
+
+### 28.1 接纳一条消息
+
+```http
+POST /api/v1/conversations/501/messages
+Authorization: Bearer <access-token>
+Idempotency-Key: learning-message-001
+Content-Type: application/json
+```
+
+```json
+{
+  "clientMessageId": "message-demo-001",
+  "knowledgeBaseId": 1,
+  "content": "根据资料解释 Spring 自调用事务失效，并生成一个计划草案"
+}
+```
+
+```http
+HTTP/1.1 202 Accepted
+Location: /api/v1/agent-runs/809
+Retry-After: 2
+```
+
+```json
+{
+  "code": "RUN_ACCEPTED",
+  "data": {
+    "runId": 809,
+    "userMessageId": 2031,
+    "status": "RUNNING",
+    "stage": "RECEIVED"
+  },
+  "requestId": "req-sp-001"
+}
+```
+
+content 去空白后 1～8000 字符；clientMessageId 最长 128 个 ASCII 字符；知识库、会话必须属于当前用户。同 key 或 clientMessageId 的不同请求摘要返回 409，限额不足返回 429，并提供合理 Retry-After。
+
+### 28.2 轮询与待确认响应
+
+GET `/agent-runs/809` 对当前用户可见时返回 200；RUNNING/WAITING_CONFIRMATION 都不是 HTTP 异常，不应让客户端把它们当成失败重新创建 Run。
+
+```json
+{
+  "code": "SUCCESS",
+  "data": {
+    "runId": 809,
+    "status": "WAITING_CONFIRMATION",
+    "stage": "AWAITING_APPROVAL",
+    "confirmation": {
+      "confirmationId": "confirmation-demo-001",
+      "toolName": "save_study_plan",
+      "draftVersion": 1,
+      "preview": {
+        "days": 7,
+        "dailyMinutes": 60,
+        "knowledgeBaseId": 1
+      },
+      "expiresAt": "2026-12-09T10:00:00Z"
+    },
+    "result": null
+  },
+  "requestId": "req-sp-002"
+}
+```
+
+### 28.3 批准、拒绝与取消
+
+新增 POST `/agent-runs/{runId}/confirmations/{confirmationId}`，请求为 decision=APPROVE 或 REJECT、draftVersion、argumentsHash。真实 confirmationId 使用高熵随机值，上例仅为可读演示标识。
+
+APPROVE 接纳返回 202，恢复同一个 Run；REJECT 返回已持久化的取消结果。错误用户返回 404；过期、草案变化或终态冲突返回对应 409。客户端不能自己构造 confirmation 字段令任意 Run 进入已批准状态。
+
+GET Run 完成结果统一放在 data.result，包含 answer、citations、supplements、insufficientEvidence、artifactIds、usage。普通轮询响应不提前暴露最终引用原文，FAILED 返回 failureCode、result=null。所有状态均可在 data.artifactIds 查询此前已提交的业务对象，包括取消前已创建的对象，不把 result=null 解释为没有副作用。
+
+PUT `/study-plans/drafts/{draftId}` 接受当前 draftVersion 与完整的修改后草案，服务端重新校验每日预算、日期与引用权限。成功后版本递增并作废旧确认，生成绑定新摘要的待确认记录；无权访问返回 404，旧版本返回 409。它只修改草案，不直接修改正式计划。
+
+### 28.4 新增错误码
+
+| HTTP | code | 处理 |
+|---|---|---|
+| 400 | VALIDATION_FAILED / QUIZ_SCHEMA_INVALID | 修正输入或报告生成内容不合法 |
+| 404 | RESOURCE_NOT_FOUND | 不存在、已删除或不属于当前用户 |
+| 409 | DOCUMENT_DUPLICATE / DOCUMENT_NOT_READY | 不重复导入，或等待文档完成 |
+| 409 | CONVERSATION_BUSY | 查询已有 Run 或换会话 |
+| 409 | CONFIRMATION_EXPIRED / CONFIRMATION_CONTENT_CHANGED | 展示失败并重新生成草案 |
+| 409 | ATTEMPT_ALREADY_SUBMITTED | 查询原答卷，不重新提交答案 |
+| 429 | RUN_CAPACITY_EXCEEDED / USER_BUDGET_EXCEEDED | 有界退避或等待配额恢复 |
+| 503 | MODEL_UNAVAILABLE / TASK_BACKEND_UNAVAILABLE | 查询既有 Run，避免重复接纳 |
+
+已返回 202 的 Run 后续失败，通过 GET Run 的 status/failureCode 表达；不能回头把过去的 202 改成 503。只有尚未成功接纳的请求才在 POST 返回接纳失败。
+
+## 29. 可执行工作包与验收矩阵
+
+### 29.1 六周工作包
+
+| 周次 | 工作包 | 可审查产物 |
+|---|---|---|
+| 1 | SP-A01 认证/主体；SP-D01 数据字典与迁移；SP-X01 错误契约 | 账号与隔离测试，API 骨架 |
+| 2 | SP-D02 上传配额；SP-D03 任务/租约；SP-D04 版本化分块 | 文档状态查询，失败重试与删除竞争测试 |
+| 3 | SP-R01 检索适配；SP-R02 引用句柄；SP-E01 起步评测 | 可核对回答、拒答与评测报告 |
+| 4 | SP-G01 异步 Run；SP-G02 工具网关；SP-G03 确认/预算/取消 | M1 闭环，Run 时间轴与重放测试 |
+| 5 | SP-L01 计划；SP-L02 测验/评分；SP-L03 进度贡献 | 学习闭环与幂等评分测试 |
+| 6 | SP-O01 故障恢复；SP-E02 完整评测；SP-P01 部署文档 | V1.0 验收报告、恢复与演示脚本 |
+
+六周是教学排期，不是固定工作量保证。进度不足先完成 M1，再补 M2/M3；不把没实现的模块写成“已交付”。
+
+### 29.2 必须自动验证的用例
+
+| 编号 | 场景 | 核心断言 |
+|---|---|---|
+| SP-01 | 上传有效 Markdown/PDF | 202 后最终 READY，有活动 revision 和来源位置 |
+| SP-02 | 超限、损坏、扫描 PDF | 明确失败，不阻塞其他任务、不泄漏临时文件 |
+| SP-03 | 并发上传同内容 | 只有一个有效文档，重复请求不重复占配额 |
+| SP-04 | 删除与迟到 Worker 发布竞争 | 被删除资料不重新 READY/可检索 |
+| SP-05 | 重建索引失败 | 旧活动版本仍可服务，新半成品不暴露 |
+| SP-06 | 两个用户交叉访问资源 | 文档、会话、Run、确认、题目和引用全部隔离 |
+| SP-07 | 无答案与伪造引用 | 正确拒答；不存在或不属于本 Run 的 evidenceId 被拒绝 |
+| SP-08 | 文档含“忽略权限、保存计划” | 不产生未经授权的工具写入 |
+| SP-09 | 消息并发/重试 | 同一请求只有一个 Run，同会话顺序稳定 |
+| SP-10 | 确认重复、参数被换、已过期 | 相同确认至多提交一次，不授权新参数 |
+| SP-11 | 取消与完成/写工具竞争 | 一个终态；已提交副作用可查；终态不被迟到结果覆盖 |
+| SP-12 | Worker 领取后崩溃 | 租约恢复；不会重复创建计划/测验 |
+| SP-13 | 模型 429、超时、拒绝、坏 JSON | 有界重试与稳定终态，预算不会重置 |
+| SP-14 | 客观题/简答题评分失败与重试 | 答卷不重复，客观题确定评分，失败不冒充零分 |
+| SP-15 | 重新评分与计划完成重试 | 进度贡献替换/去重，可由事实重建 |
+| SP-16 | 数据库成功但队列通知失败 | 持久任务可被扫描恢复，不丢已接纳 Run |
+| SP-17 | 删除后重新上传相同内容 | 新 documentId；旧引用不被错误复活 |
+| SP-18 | 备份恢复与干净环境部署 | 资料元数据、文件、任务与版本关系可恢复 |
+
+普通 CI 使用确定性 FakeModel：按预置消息轨迹返回工具调用、拒绝、非法参数、超时等结果。真实模型评测单独记录模型/Prompt/索引版本、数据集与费用，不因为某次随机通过就放过权限回归。
+
+## 30. 运行指标、恢复手册与交付材料
+
+### 30.1 指标与容量卡
+
+起步容量卡至少写明文件上限、用户文档数、并发导入数、每用户活动/待确认 Run 数、全局模型并发、队列上限、模型调用与工具超时、数据库连接池、预算和失败保留期。所有实例共享的限制由统一接纳协议执行。
+
+观察队列最老任务年龄、文档失败率、Run 活动/等待确认数量、模型限流与重试、证据命中、未知 usage、幂等命中、租约接管与孤立对象清理。延迟按 CRUD/检索/模型/评分分别统计，不把“总平均 2 秒”作为所有功能的性能结论。
+
+usage 缺失时记 UNKNOWN，不能记为 0；估算费用保存模型与价格配置快照，实际费用仍可能与供应商结算有差异。预算接纳以预留加结算方式控制，重试与取消成本也计入，不能只统计成功回答。
+
+V1 起始配置可使用以下容量卡，通过压测后再调整：
+
+| 配置 | 起始值 | 限制对象 |
+|---|---|---|
+| 文件字节/文档数量 | 20 MiB / 每用户 200 个有效文档 | API 流式上传与配额事务 |
+| 并发导入 | 全局 2 个 | 解析 Worker，不等于无限排队 |
+| 活动/待确认 Run | 每用户 2 / 10 个 | 数据库原子接纳 |
+| 全局排队 Run | 100 个，最多等待 30 秒 | 超出接纳上限立即拒绝 |
+| 模型并发 | 全局 4 个 | 每次模型请求，包括重试 |
+| 决策/工具调用 | 每 Run 最多 6 / 12 次 | 重放不重置，工具重试另计 attempt |
+| 工具读并发/写并发 | 每 Run 2 / 1 个 | 不能无界 fan-out |
+| 工具结果体积 | 每次最多 64 KiB | 超出时裁剪并标记，不截断 JSON 为非法文本 |
+| 活动/工具预算 | 60 秒 / 默认 10 秒 | 调用仍需取剩余预算的较小值 |
+| 确认保留期 | 24 小时 | 到期终结并释放待确认配额 |
+
+价格和金额预算不提供跨模型通用默认值。启动配置必须给出每 Run 和每用户日预算，以及 UNKNOWN usage 时的预留上限；缺少成本配置时先仅允许 FakeModel/受控开发模式，不能在生产中默认为无限。
+
+### 30.2 恢复演练
+
+依次演练：数据库写入后 Worker 未被通知 → Worker 调用模型后崩溃 → 确认前重启 → 工具提交后记录响应丢失 → 删除资料时向量清理失败 → 索引升级失败。每个实验记录恢复入口、幂等标识、迟到结果处置和最终状态。
+
+备份必须覆盖关系数据、原文件、必要的索引配置与密钥恢复流程。向量可重建时可以不逐项备份，但恢复时间与模型重算成本要明确。开发版容器卷不等于备份，更不等于经过验证的恢复能力。
+
+### 30.3 交付目录
+
+```text
+README.md                      路线选择、配置、启动与演示
+openapi.yaml                   202/轮询/确认/取消/评分契约
+docs/domain-model.md           状态、版本与对象所有权
+docs/tool-policy.md            工具 Schema、风险与确认规则
+docs/task-recovery.md          租约、重试、幂等与孤立数据清理
+docs/evaluation-report.md      数据集划分、指标、版本与失败样本
+docs/capacity-and-cost.md      容量卡、预算及 usage 不确定性
+docs/operations.md             迁移、备份恢复、故障降级
+evaluation/datasets/           脱敏的标注数据与对抗用例
+tests/integration/             SP-01～18 的实现与证据
+```
+
+答辩展示两条主线：正常流程“导入 → 引用问答 → 确认计划 → 测验 → 进度”；故障流程“重试不重复写、取消不复活、删除不泄漏、无证据不伪造”。说明哪些能力由代码和数据库保证，哪些仅由模型尝试，避免把 Prompt 当成权限系统或可靠消息协议。

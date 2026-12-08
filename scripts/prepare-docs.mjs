@@ -53,7 +53,6 @@ const fileRoutes = new Map(
   entries.map(([name, slug]) => [name + ".md", routeFor(slug)]),
 );
 const catalog = [];
-const merges = JSON.parse(await readFile(path.join(root, "scripts/document-merges.json"), "utf8"));
 const generatedPages = path.resolve(root, "docs/study");
 if (generatedPages !== path.join(root, "docs", "study"))
   throw new Error("生成目录超出预期路径");
@@ -198,8 +197,7 @@ for (const doc of catalog) {
         let target = pathname ? catalog.find(item => item.link === pathname) : doc;
         if (!target && pathname.startsWith("./")) {
           const name = decodeURIComponent(pathname.slice(2));
-          const alias = merges.find(item => item.filename === name);
-          target = catalog.find(item => item.filename === (alias?.target ?? name));
+          target = catalog.find(item => item.filename === name);
         }
         if (!target) return match;
         let id;
@@ -210,17 +208,6 @@ for (const doc of catalog) {
       });
     }).join("\n");
     await writeFile(file, markdown);
-  }
-}
-// Preserve published entry URLs without keeping duplicate tutorials in the catalog.
-for (const merge of merges) {
-  const target = catalog.find(item => item.filename === merge.target);
-  if (!target) throw new Error(`合并目标不存在：${merge.target}`);
-  const output = path.join(generatedPages, merge.slug);
-  await mkdir(output, { recursive: true });
-  for (let page = 1; page <= merge.segmentCount; page++) {
-    await writeFile(path.join(output, page === 1 ? "index.md" : `${page}.md`),
-      `---\ntitle: 文档已合并\nsidebar: false\noutline: false\nsearch: false\nmergedDocument: ${JSON.stringify(merge.target)}\n---\n\n# 文档已合并\n\n原文内容已整合到 [${target.title}](${target.link})，请从统一教程继续阅读。\n`);
   }
 }
 await writeFile(
