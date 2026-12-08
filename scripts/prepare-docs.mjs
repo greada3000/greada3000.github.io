@@ -230,7 +230,7 @@ await writeFile(
 const groups = [...new Set(catalog.map((doc) => doc.category))];
 await writeFile(
   path.join(root, "docs/roadmap.md"),
-  `---\ntitle: 学习资料\ndescription: Java、Spring、数据库、Agent 与工程实践的系统学习资料。\npageClass: learning-page\n---\n\n# 学习资料\n\n${catalog.length} 份学习文档，按主题整理。长文保留分段阅读，可通过左侧目录切换章节，或使用顶部搜索查找正文。每段上方均可下载完整 Markdown 原文。\n\n` +
+  `---\ntitle: 学习资料\ndescription: Java、Spring、数据库、Agent 与工程实践的系统学习资料。\npageClass: learning-page\nfooter: false\nprev: false\nnext: false\n---\n\n# 学习资料\n\n${catalog.length} 份学习文档，按主题整理。长文保留分段阅读，可通过左侧目录切换章节，或使用顶部搜索查找正文。每段上方均可下载完整 Markdown 原文。\n\n` +
     groups
       .map(
         (group) =>

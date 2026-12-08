@@ -2,6 +2,9 @@
 title: 学习资料
 description: Java、Spring、数据库、Agent 与工程实践的系统学习资料。
 pageClass: learning-page
+footer: false
+prev: false
+next: false
 ---
 
 # 学习资料
