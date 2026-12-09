@@ -15,7 +15,6 @@ next: false
 
 - [Agent 开发详细学习路线：从入门到生产实践 · 12 段](/study/agent-guide/)
 - [StudyPilot 智能学习 Agent 项目设计与实施计划：Java / Python 双路线 · 13 段](/study/studypilot/)
-- [TaskHub 团队任务协作系统需求说明书 · 8 段](/study/taskhub/)
 
 ## Java 基础与工程
 
@@ -24,6 +23,7 @@ next: false
 - [Java JVM 详细学习教程 · 32 段](/study/java-jvm/)
 - [Java 多线程与并发编程详细学习教程 · 48 段](/study/java-concurrency/)
 - [Java NIO 详细学习教程 · 38 段](/study/java-nio/)
+- [TaskHub 团队任务协作系统需求说明书 · 8 段](/study/taskhub/)
 
 ## Spring 与 Web 开发
 

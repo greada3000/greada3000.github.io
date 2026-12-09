@@ -19,12 +19,12 @@ const entries = [
     "studypilot",
     "Agent 与项目实践",
   ],
-  ["TaskHub项目需求说明书", "taskhub", "Agent 与项目实践"],
   ["Java阶段1-3详细教程", "java-basics", "Java 基础与工程"],
   ["Java阶段4-开发工具与工程能力详细教程", "java-tooling", "Java 基础与工程"],
   ["Java-JVM详细学习教程", "java-jvm", "Java 基础与工程"],
   ["Java-多线程与并发编程详细学习教程", "java-concurrency", "Java 基础与工程"],
   ["Java-NIO详细学习教程", "java-nio", "Java 基础与工程"],
+  ["TaskHub项目需求说明书", "taskhub", "Java 基础与工程"],
   ["Java-Spring详细学习教程", "java-spring", "Spring 与 Web 开发"],
   ["Java-SpringBoot详细学习教程", "java-springboot", "Spring 与 Web 开发"],
   ["Java-SpringMVC详细学习教程", "java-springmvc", "Spring 与 Web 开发"],
@@ -42,7 +42,11 @@ const entries = [
   ["03-自动化测试与CICD", "testing-cicd", "后端与 Agent 进阶"],
   ["04-Nginx与HTTPS", "nginx-https", "后端与 Agent 进阶"],
   ["05-可观测性与性能分析", "observability-performance", "后端与 Agent 进阶"],
-  ["06-软件设计与分布式系统基础", "system-design-distributed", "后端与 Agent 进阶"],
+  [
+    "06-软件设计与分布式系统基础",
+    "system-design-distributed",
+    "后端与 Agent 进阶",
+  ],
   ["07-Python与Agent后端", "python-agent", "后端与 Agent 进阶"],
   ["08-前端基础与Vue", "frontend-vue", "后端与 Agent 进阶"],
   ["09-数据结构算法与面试贯通", "algorithms-interview", "后端与 Agent 进阶"],
@@ -197,26 +201,42 @@ for (const [name, slug, category] of entries) {
 // Touch prose only: fenced and indented examples must remain byte-for-byte intact.
 for (const doc of catalog) {
   for (const [index] of doc.segments.entries()) {
-    const file = path.join(generatedPages, doc.slug, index === 0 ? "index.md" : `${index + 1}.md`);
+    const file = path.join(
+      generatedPages,
+      doc.slug,
+      index === 0 ? "index.md" : `${index + 1}.md`,
+    );
     let fenced = false;
-    const markdown = (await readFile(file, "utf8")).split("\n").map(line => {
-      if (/^\s*```/.test(line)) fenced = !fenced;
-      if (fenced || /^ {4}|^\t/.test(line)) return line;
-      return line.replace(/\]\((#[^)]*|\/study\/[^)]+|\.\/[^)]+\.md(?:#[^)]*)?)\)/g, (match, href) => {
-        const [pathname, fragment = ""] = href.split("#");
-        let target = pathname ? catalog.find(item => item.link === pathname) : doc;
-        if (!target && pathname.startsWith("./")) {
-          const name = decodeURIComponent(pathname.slice(2));
-          target = catalog.find(item => item.filename === name);
-        }
-        if (!target) return match;
-        let id;
-        try { id = decodeURIComponent(fragment); } catch { return match; }
-        const page = target.headingPages[id];
-        if (fragment && !page) return match;
-        return `](${routeFor(target.slug, page ?? 1)}${fragment ? "#" + fragment : ""})`;
-      });
-    }).join("\n");
+    const markdown = (await readFile(file, "utf8"))
+      .split("\n")
+      .map((line) => {
+        if (/^\s*```/.test(line)) fenced = !fenced;
+        if (fenced || /^ {4}|^\t/.test(line)) return line;
+        return line.replace(
+          /\]\((#[^)]*|\/study\/[^)]+|\.\/[^)]+\.md(?:#[^)]*)?)\)/g,
+          (match, href) => {
+            const [pathname, fragment = ""] = href.split("#");
+            let target = pathname
+              ? catalog.find((item) => item.link === pathname)
+              : doc;
+            if (!target && pathname.startsWith("./")) {
+              const name = decodeURIComponent(pathname.slice(2));
+              target = catalog.find((item) => item.filename === name);
+            }
+            if (!target) return match;
+            let id;
+            try {
+              id = decodeURIComponent(fragment);
+            } catch {
+              return match;
+            }
+            const page = target.headingPages[id];
+            if (fragment && !page) return match;
+            return `](${routeFor(target.slug, page ?? 1)}${fragment ? "#" + fragment : ""})`;
+          },
+        );
+      })
+      .join("\n");
     await writeFile(file, markdown);
   }
 }
