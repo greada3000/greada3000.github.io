@@ -36,6 +36,16 @@ const entries = [
   ["消息队列详细学习教程", "message-queue", "数据库与中间件"],
   ["Docker详细使用教程", "docker", "开发与部署"],
   ["Go语言从入门到高级详细学习教程", "go-guide", "Go 与后端开发"],
+  ["后端与Agent进阶学习路线", "advanced-guide", "后端与 Agent 进阶"],
+  ["01-计算机网络与HTTP", "networking-http", "后端与 Agent 进阶"],
+  ["02-操作系统与Linux", "os-linux", "后端与 Agent 进阶"],
+  ["03-自动化测试与CICD", "testing-cicd", "后端与 Agent 进阶"],
+  ["04-Nginx与HTTPS", "nginx-https", "后端与 Agent 进阶"],
+  ["05-可观测性与性能分析", "observability-performance", "后端与 Agent 进阶"],
+  ["06-软件设计与分布式系统基础", "system-design-distributed", "后端与 Agent 进阶"],
+  ["07-Python与Agent后端", "python-agent", "后端与 Agent 进阶"],
+  ["08-前端基础与Vue", "frontend-vue", "后端与 Agent 进阶"],
+  ["09-数据结构算法与面试贯通", "algorithms-interview", "后端与 Agent 进阶"],
 ];
 
 // Keep source Markdown authoritative; generated pages are never edited by hand.

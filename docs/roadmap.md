@@ -9,7 +9,7 @@ next: false
 
 # 学习资料
 
-19 份学习文档，按主题整理。长文保留分段阅读，可通过左侧目录切换章节，或使用顶部搜索查找正文。每段上方均可下载完整 Markdown 原文。
+29 份学习文档，按主题整理。长文保留分段阅读，可通过左侧目录切换章节，或使用顶部搜索查找正文。每段上方均可下载完整 Markdown 原文。
 
 ## Agent 与项目实践
 
@@ -47,3 +47,16 @@ next: false
 ## Go 与后端开发
 
 - [Go 语言从入门到高级详细学习教程 · 18 段](/study/go-guide/)
+
+## 后端与 Agent 进阶
+
+- [后端与 Agent 进阶技术：分类教学与实战路线 · 1 段](/study/advanced-guide/)
+- [计算机网络与 HTTP：从一次请求到超时排查 · 3 段](/study/networking-http/)
+- [操作系统与 Linux：让服务可运行、可诊断、可恢复 · 3 段](/study/os-linux/)
+- [自动化测试与 CI/CD：从“能运行”到“可以交付” · 3 段](/study/testing-cicd/)
+- [Nginx 与 HTTPS：代理、路径、超时与上线检查 · 3 段](/study/nginx-https/)
+- [可观测性与性能分析：用证据回答“为什么慢” · 3 段](/study/observability-performance/)
+- [软件设计与分布式系统基础：从模块边界到部分失败 · 3 段](/study/system-design-distributed/)
+- [Python 与 Agent 后端：语言基础、异步与 FastAPI 实战 · 3 段](/study/python-agent/)
+- [前端基础与 Vue：从页面结构到可靠的后端交互 · 3 段](/study/frontend-vue/)
+- [数据结构、算法与面试贯通：从推导到工程解释 · 3 段](/study/algorithms-interview/)
