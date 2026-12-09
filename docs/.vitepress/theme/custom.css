@@ -150,8 +150,8 @@ a:focus-visible { outline: 2px solid var(--vp-c-brand-1); outline-offset: 3px; }
 .source-download { font-weight: 600; }
 .vp-doc img[src*='greada-avatar'] { border-radius: 20px; width: 160px; }
 .legacy-reader { padding: 24px; background: var(--vp-c-bg-soft); border-radius: 12px; }
-/* Keep the copy affordance visible for touch users as well as mouse users. */
-.vp-doc [class*='language-'] > button.copy { opacity: .65; }
+/* Reveal the copy control on code-block hover or keyboard focus. */
+.vp-doc [class*='language-'] > button.copy { opacity: 0; }
 .vp-doc [class*='language-'] > button.copy:hover,
 .vp-doc [class*='language-'] > button.copy:focus-visible { opacity: 1; }
 @media (max-width: 640px) {
