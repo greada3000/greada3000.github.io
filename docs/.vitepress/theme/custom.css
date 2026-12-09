@@ -93,6 +93,33 @@ a:focus-visible { outline: 2px solid var(--vp-c-brand-1); outline-offset: 3px; }
   background: var(--vp-c-bg-soft);
 }
 .study-page .VPSidebar .group > .VPSidebarItem.level-0 { padding-bottom: 0; }
+/* Make the learning index shortcut read as a button rather than a section title. */
+.study-page .VPSidebar .group:first-of-type { padding: 0; border: 0; background: transparent; }
+.study-page .VPSidebar .group:first-of-type .link {
+  gap: 10px;
+  min-height: 48px;
+  padding: 12px 16px;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 12px;
+  background: var(--vp-c-bg-soft);
+  color: var(--vp-c-brand-1);
+  cursor: pointer;
+  transition: border-color .2s;
+}
+.study-page .VPSidebar .group:first-of-type .link::before {
+  content: '←';
+  font-size: 18px;
+  line-height: 1;
+}
+.study-page .VPSidebar .group:first-of-type .link > .text {
+  padding: 0;
+  color: inherit;
+  font-weight: 600;
+}
+.study-page .VPSidebar .group:first-of-type .link:hover,
+.study-page .VPSidebar .group:first-of-type .link:focus-visible {
+  border-color: var(--vp-c-brand-1);
+}
 .study-page .VPSidebar .group:nth-of-type(2) > .VPSidebarItem > .items {
   --site-scrollbar-thumb: var(--vp-c-brand-1);
   --site-scrollbar-thumb-hover: var(--vp-c-brand-1);
@@ -117,8 +144,9 @@ a:focus-visible { outline: 2px solid var(--vp-c-brand-1); outline-offset: 3px; }
 .study-page .VPSidebar .current-document { color: var(--vp-c-brand-1); }
 .vp-doc :is(h1, h2, h3), .VPSidebarItem .text { overflow-wrap: anywhere; }
 .document-meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; padding-bottom: 20px; margin-bottom: 28px; border-bottom: 1px solid var(--vp-c-divider); font-size: 14px; }
+.document-meta-main { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .document-meta a { color: var(--vp-c-brand-1); }
-.document-progress { display: inline-block; margin-left: 16px; color: var(--vp-c-text-2); }
+.document-progress { display: inline-block; color: var(--vp-c-text-2); }
 .source-download { font-weight: 600; }
 .vp-doc img[src*='greada-avatar'] { border-radius: 20px; width: 160px; }
 .legacy-reader { padding: 24px; background: var(--vp-c-bg-soft); border-radius: 12px; }
