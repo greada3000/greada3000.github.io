@@ -36,7 +36,20 @@
   ::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
   .VPDoc .aside-container::-webkit-scrollbar { display: block; width: 6px; }
 }
-.VPHomeHero .image-src { border-radius: 32px; max-width: 230px; max-height: 230px; object-fit: cover; }
+.home-page .VPHomeHero .image { min-width: 0; margin: 0 0 36px; }
+.home-page .VPHomeHero .image-container {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: 100%;
+  max-width: 480px;
+  height: auto;
+  transform: none;
+}
+@media (min-width: 960px) {
+  .home-page .VPHomeHero .main { width: 50%; max-width: 552px; flex-shrink: 1; }
+  .home-page .VPHomeHero .image { display: flex; align-items: center; margin: 0 0 0 40px; }
+}
 /* Content and navigation links use cards; the outline keeps VitePress styling. */
 a, .vp-doc a, .vp-doc a:hover { text-decoration: none; }
 .vp-doc a:not(.header-anchor), .document-meta a, .legacy-reader a {
@@ -157,5 +170,4 @@ a:focus-visible { outline: 2px solid var(--vp-c-brand-1); outline-offset: 3px; }
 @media (max-width: 640px) {
   .learning-page .vp-doc ul { grid-template-columns: 1fr; }
   .document-meta { flex-direction: column; }
-  .VPHomeHero .image-src { max-width: 160px; max-height: 160px; }
 }

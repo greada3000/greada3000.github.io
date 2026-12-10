@@ -1,14 +1,12 @@
 ---
 layout: home
+pageClass: home-page
 title: 个人博客
 titleTemplate: Greada · 个人博客
 hero:
   name: Greada
   text: 把学习写下来，把想法做出来。
   tagline: 这里记录我做过的项目、走过的学习路线，以及开发中值得留下的笔记。
-  image:
-    src: /images/greada-avatar.jpg
-    alt: Greada 的红发像素风头像
   actions:
     - theme: brand
       text: 开始学习
