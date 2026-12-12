@@ -1,0 +1,66 @@
+/* Learning shelf and floating reading tools */
+.shelf { padding: 16px; border: 1px solid var(--vp-c-divider); border-radius: 16px; margin-bottom: 28px; }
+.shelf small { display: block; color: var(--vp-c-text-2); margin-top: 6px; line-height: 1.55; }
+.shelf a { display: block; flex: 1; padding: 10px 14px; border-radius: 10px; background: var(--vp-c-bg-soft); font-size: 14px; }
+.shelf a:hover, .shelf .resume { background: var(--vp-c-brand-soft); }
+.resume strong { display: block; font-size: 17px; margin-top: 4px; }
+.resume span { font-size: 13px; color: var(--vp-c-brand-1); }
+.shelf-row, .reader-actions { display: flex; align-items: center; gap: 8px; margin: 10px 0; }
+.reader-actions { flex-wrap: wrap; margin-top: 0; }
+.resume + .reader-actions { margin-top: 16px; }
+.shelf button, .reader-dialog button, .reader-dock button, .reader-toast {
+  font-size: 13px; line-height: 20px; color: var(--vp-c-brand-1); padding: 6px 10px;
+  background: var(--vp-c-bg-elv); border: 1px solid var(--vp-c-divider); border-radius: 10px;
+}
+:is(.shelf,.reader-dialog,.reader-dock) button:is(:hover,[aria-pressed=true]) {
+  background: var(--vp-c-brand-soft); border-color: var(--vp-c-brand-1);
+}
+.learning-page .vp-doc li > a[data-progress] {
+  flex-direction: column; align-items: stretch; justify-content: space-between;
+  background-image: linear-gradient(100deg,#9882ef,#52c5ac);
+  background-size: var(--progress) 3px; background-position: left bottom; background-repeat: no-repeat;
+}
+a[data-progress]::after { content: '已读 ' attr(data-progress); color: var(--vp-c-text-2); font-size: 12px; margin-top: 6px; }
+.reader-bar { position: fixed; top: 0; left: 0; height: 3px; background: linear-gradient(90deg,#a78bfa,#69cbb4); z-index: 50; pointer-events: none; }
+.reader-dock {
+  display: grid; justify-items: center; gap: 7px; position: fixed; right: 15px; bottom: 24px; z-index: 15;
+}
+.reader-dock button { box-shadow: var(--vp-shadow-1); padding: 6px; min-width: 48px; background: var(--vp-c-bg-elv); }
+.reader-dock button:first-child { font: bold 17px/24px Georgia,serif; }
+.reader-dock button:hover { background: var(--vp-c-bg-soft); }
+.reader-dock .ring { padding: 3px; border-radius: 50%; border: none; background: conic-gradient(#9480ec var(--read),var(--vp-c-divider) 0); }
+.ring span { display: grid; align-content: center; background: var(--vp-c-bg-elv); border-radius: 50%; width: 42px; height: 42px; line-height: 15px; }
+.reader-toast { position: fixed; bottom: 90px; left: 50%; transform: translateX(-50%); z-index: 18; box-shadow: var(--vp-shadow-2); }
+.reader-dialog, .image-preview { margin: auto; border: none; padding: 0; border-radius: 16px; background: var(--vp-c-bg-elv); color: var(--vp-c-text-1); }
+.reader-dialog::backdrop, .image-preview::backdrop { background: #060b19a8; backdrop-filter: blur(5px); }
+.reader-dialog > div { display: grid; gap: 16px; padding: 22px; width: min(360px,90vw); }
+.reader-dialog :is(label,header) { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.reader-dialog header { font-size: 18px; font-weight: 600; }
+.reader-dialog input { accent-color: #917ce9; width: 52%; }
+html:has(:is(.reader-dialog,.image-preview)[open]) { overflow: hidden; }
+.vp-doc img { cursor: zoom-in; }
+.image-preview { background: transparent; cursor: zoom-out; }
+.image-preview img { max-height: 86vh; max-width: 92vw; object-fit: contain; }
+.image-preview button { display: block; margin: 10px auto; color: white; padding: 6px 18px; background: #101828; border-radius: 20px; }
+.immersive .study-page :is(.VPSidebar,.VPDoc .aside,.VPLocalNav) { display: none; }
+.immersive .study-page .VPContent { padding-inline: 0 !important; }
+.immersive .study-page .VPDoc .content-container { max-width: 800px; margin: auto; }
+.immersive .study-page .VPDoc .content { max-width: 880px; width: 100%; }
+.study-page .vp-doc, .study-page .vp-doc :is(p,li,blockquote,td) { font-size: var(--reader-font,16px); line-height: var(--reader-leading,1.8); }
+.study-page .vp-doc .folded > pre { max-height: 340px; overflow-y: hidden; }
+.study-page .vp-doc .folded > .line-numbers-wrapper { max-height: 340px; overflow: hidden; }
+.study-page .vp-doc .unfold {
+  display: block; width: 100%; padding: 8px; color: var(--vp-c-brand-1); font-size: 13px; position: relative;
+  background: var(--vp-c-bg-alt); border-top: 1px solid var(--vp-c-divider); z-index: 4;
+}
+@media (max-width: 959px), (min-width: 1280px) and (max-width: 1439px) {
+  .reader-dock {
+    grid-auto-flow: column; align-items: center; right: 10px; bottom: max(8px,env(safe-area-inset-bottom));
+  }
+  .reader-dock:not(:hover) { opacity: .9; }
+  .study-page .VPDoc { padding-bottom: 92px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .VPDoc .vp-doc, .VPHome { animation: arrive .28s ease-out; }
+}
+@keyframes arrive { from { opacity: .25; transform: translateY(5px); } }

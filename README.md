@@ -122,10 +122,19 @@ pnpm run check
 |---|---|
 | 首页文案、入口卡片 | [docs/index.md](docs/index.md) |
 | 首页 Java 代码卡片 | [HomeCode.vue](docs/.vitepress/theme/HomeCode.vue) |
+| 首页星河与主星彩蛋 | [HomeGalaxy.vue](docs/.vitepress/theme/HomeGalaxy.vue) |
+| 学习记录与阅读工具 | [Library.vue](docs/.vitepress/theme/Library.vue)、[Reader.vue](docs/.vitepress/theme/Reader.vue)、[reading.js](docs/.vitepress/theme/reading.js) |
+| 图片预览、技术栈与 404 | [Extras.vue](docs/.vitepress/theme/Extras.vue)、[Orbit.vue](docs/.vitepress/theme/Orbit.vue)、[Lost.vue](docs/.vitepress/theme/Lost.vue) |
+| 技术星球的三维投影与轨道 | [planet.js](docs/.vitepress/theme/planet.js) |
 | 导航、搜索、主题配置 | [config.mjs](docs/.vitepress/config.mjs) |
 | 正文顶部导航与下载 | [DocumentMeta.vue](docs/.vitepress/theme/DocumentMeta.vue) |
 | 全站样式 | [custom.css](docs/.vitepress/theme/custom.css) |
 | 网站更新记录 | [changelog.md](docs/changelog.md) |
+| 学习星图和划词批注 | [Atlas.vue](docs/.vitepress/theme/Atlas.vue)、[Annotations.vue](docs/.vitepress/theme/Annotations.vue) |
+| 工具箱与站内终端 | [Tools.vue](docs/.vitepress/theme/Tools.vue)、[Terminal.vue](docs/.vitepress/theme/Terminal.vue) |
+| 知识库索引 | [notes.data.js](docs/.vitepress/theme/notes.data.js) 自动收录 `docs/notes/*.md` 中的标题、摘要、日期和标签 |
+
+技术栈图标保存在 [tech](docs/public/tech/)，来源包括 [Devicon 2.17.0](https://github.com/devicons/devicon/tree/v2.17.0/icons)（[MIT 许可](docs/public/tech/devicon-license.txt)）、[VitePress](https://vitepress.dev/vitepress-logo-mini.svg) 和 [MyBatis](https://mybatis.org/images/mybatis-logo.png)。JVM、HTTP 与 Agent 使用自绘符号。
 
 ## 构建与发布
 

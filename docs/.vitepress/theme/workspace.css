@@ -1,0 +1,28 @@
+.workspace-page .VPDoc:not(.has-sidebar) .content { max-width: 1024px; }
+.workspace-page .VPDoc .content-container { max-width: 920px; }
+.shelf-tools,.studio .row {display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.shelf-tools {margin-bottom:16px}
+.shelf-tools a {text-align:center;min-width:85px;padding:7px}
+.shelf-row a {overflow-wrap:anywhere}
+.studio {display:grid; gap:18px; margin:22px 0 42px; line-height:1.7; min-width:0;grid-template-columns:minmax(0,1fr)}
+.studio :is(section,article) {display:grid;align-content:start;gap:12px;border:1px solid var(--vp-c-divider);border-radius:16px;padding:clamp(14px,2.5vw,24px);min-width:0;background:var(--vp-c-bg-soft)}
+.studio h2 {font-size:20px;font-weight:650;line-height:1.45}
+.studio b {font-size:19px;font-weight:650}
+.studio small {display:block;color:var(--vp-c-text-2);font-size:13px;line-height:1.65}
+.studio :is(button,a,select,input:not([type=range]),textarea) {border-radius:10px;border:1px solid var(--vp-c-divider);background:var(--vp-c-bg-elv);color:var(--vp-c-brand-1);padding:8px 14px;font-size:14px;max-width:100%;line-height:1.55;min-width:0;overflow-wrap:anywhere}
+.studio :is(input,textarea) {color:var(--vp-c-text-1);accent-color:#8371dd}
+.studio :is(a,button,select) {cursor:pointer;transition:background .2s,border-color .2s}
+.studio :is(a,button):is(:hover,[aria-pressed=true]),.studio :focus-visible {background:var(--vp-c-brand-soft);border-color:var(--vp-c-brand-1);outline:0}
+.studio button:disabled {opacity:.5;cursor:default}
+.studio .tiles {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:12px}
+.studio pre,.studio textarea {white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.75 var(--vp-font-family-mono);width:100%;border-radius:12px;background:var(--vp-c-bg);padding:16px;max-height:480px;overflow:auto}
+.studio .meter {height:5px;border-radius:6px;background:var(--vp-c-divider);overflow:hidden}
+.studio .meter i {display:block;height:100%;background:linear-gradient(90deg,#8876dc,#59b999)}
+.VPNavBarMenuGroup .button {font-weight:600}
+@media(max-width:540px){.studio .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.studio .tiles article{padding:12px}.shelf-tools a{font-size:13px}}
+@media(prefers-reduced-motion:no-preference){
+  .home-page .VPFeature {animation:card-in .65s ease-out both}
+  .home-page .VPFeatures .item:nth-child(2) .VPFeature {animation-delay:.09s}
+  .home-page .VPFeatures .item:nth-child(3) .VPFeature {animation-delay:.18s}
+  @keyframes card-in {from{opacity:0;translate:0 14px}}
+}

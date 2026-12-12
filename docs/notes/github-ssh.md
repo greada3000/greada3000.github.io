@@ -1,6 +1,8 @@
 ---
 title: 通过 SSH 443 端口连接 GitHub
 description: 默认 SSH 端口连接失败时，通过 443 端口连接 GitHub。
+tags: [Git, 排障]
+date: '2026-12-05'
 sidebar: false
 ---
 

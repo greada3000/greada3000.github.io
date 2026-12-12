@@ -1,6 +1,8 @@
 ---
 title: 用 GitHub Pages 搭建个人主页
 description: 个人网站的创建、静态构建与 GitHub Pages 发布流程。
+tags: [建站, Git]
+date: '2026-12-05'
 sidebar: false
 ---
 

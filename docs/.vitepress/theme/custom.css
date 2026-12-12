@@ -80,6 +80,43 @@ a:focus-visible { outline: 2px solid var(--vp-c-brand-1); outline-offset: 3px; }
 .VPNavBarMenuLink:hover, .VPNavBarMenuLink.active, .VPNavScreenMenuLink:hover {
   background: var(--vp-c-brand-soft); border-color: var(--vp-c-brand-1);
 }
+/* One continuous sky across the title, search and menu, including sidebar pages. */
+.VPNavBar {
+  --nav-star: #477bd9;
+  isolation: isolate;
+  background-color: var(--vp-nav-bg-color) !important;
+}
+.dark .VPNavBar {
+  --nav-star: #ceecff;
+}
+.VPNavBar .content-body { background-color: transparent !important; }
+.VPNavBar::before, .VPNavBar::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+.VPNavBar::before {
+  background:
+    radial-gradient(circle at 12px 19px, var(--nav-star) .6px, transparent 1.3px) 0 0 / 163px 100%,
+    radial-gradient(circle at 63px 49px, var(--nav-star) .7px, transparent 1.5px) 0 0 / 211px 100%,
+    radial-gradient(circle at 103px 8px, var(--nav-star) .5px, transparent 1.2px) 0 0 / 127px 100%;
+}
+.VPNavBar::after {
+  background:
+    radial-gradient(circle at 52px 36px, var(--nav-star) .9px, transparent 1.6px) 0 0 / 313px 100%,
+    radial-gradient(circle at 152px 13px, var(--nav-star) .7px, transparent 1.4px) 0 0 / 263px 100%,
+    radial-gradient(circle at 38px 56px, var(--nav-star) .6px, transparent 1.5px) 0 0 / 181px 100%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .VPNavBar::after { animation: nav-stars 12s ease-in-out infinite alternate; }
+}
+@keyframes nav-stars {
+  from { opacity: .38; background-position-x: -20px; }
+  to { opacity: 1; background-position-x: 26px; }
+}
+
 /* In-article contents and sidebar chapter navigation stay plain text. */
 .vp-doc a[href^='#']:not(.header-anchor),
 .vp-doc a[href^='#']:not(.header-anchor):hover {
@@ -163,6 +200,7 @@ a:focus-visible { outline: 2px solid var(--vp-c-brand-1); outline-offset: 3px; }
 .source-download { font-weight: 600; }
 .vp-doc img[src*='greada-avatar'] { border-radius: 20px; width: 160px; }
 .legacy-reader { padding: 24px; background: var(--vp-c-bg-soft); border-radius: 12px; }
+.Layout .VPFooter { padding-block: 12px; }
 /* Reveal the copy control on code-block hover or keyboard focus. */
 .vp-doc [class*='language-'] > button.copy { opacity: 0; }
 .vp-doc [class*='language-'] > button.copy:hover,
@@ -170,4 +208,34 @@ a:focus-visible { outline: 2px solid var(--vp-c-brand-1); outline-offset: 3px; }
 @media (max-width: 640px) {
   .learning-page .vp-doc ul { grid-template-columns: 1fr; }
   .document-meta { flex-direction: column; }
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .home-page :is(.VPFeature, .home-code) {
+    position: relative;
+  }
+  .home-page :is(.VPFeature, .home-code)::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: 0;
+    background: radial-gradient(190px circle at var(--spot-x, 50%) var(--spot-y, 50%), #8b9aff2b, transparent);
+    transition: opacity .25s;
+  }
+  .home-page :is(.VPFeature, .home-code):hover::after { opacity: 1; }
+}
+
+html::view-transition-old(root),
+html::view-transition-new(root) {
+  mix-blend-mode: normal;
+  animation: none;
+}
+html::view-transition-new(root) {
+  animation: theme-reveal .6s ease-out both;
+}
+@keyframes theme-reveal {
+  from { clip-path: circle(0 at var(--reveal-origin)); }
+  to { clip-path: circle(145vmax at var(--reveal-origin)); }
 }
