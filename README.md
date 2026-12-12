@@ -27,7 +27,7 @@ pnpm run dev --port 5173
 
 ## 内容与阅读功能
 
-当前共 29 份学习文档，按以下主题组织：
+当前共 30 份学习文档，按以下主题组织：
 
 | 分类 | 主要内容 |
 |---|---|
@@ -37,7 +37,7 @@ pnpm run dev --port 5173
 | 数据库与中间件 | SQL、MyBatis、Redis、缓存一致性、消息队列 |
 | 开发与部署 | Docker 使用与项目部署 |
 | Go 与后端开发 | Go 从入门到高级的系统教程 |
-| 后端与 Agent 进阶 | 网络、Linux、测试、Nginx、性能、系统设计、Python、Vue 与算法面试 |
+| 后端与 Agent 进阶 | 网络、Linux、Bash 脚本、测试、Nginx、性能、系统设计、Python、Vue 与算法面试 |
 
 进阶教程可从[分类总览与实战路线](study/后端与Agent进阶学习路线.md)开始，再结合 [TaskHub](study/TaskHub项目需求说明书.md) 或 [StudyPilot](study/StudyPilot智能学习Agent项目设计与实施计划.md) 完成项目。
 
@@ -132,6 +132,7 @@ pnpm run check
 | 网站更新记录 | [changelog.md](docs/changelog.md) |
 | 学习星图和划词批注 | [Atlas.vue](docs/.vitepress/theme/Atlas.vue)、[Annotations.vue](docs/.vitepress/theme/Annotations.vue) |
 | 工具箱与站内终端 | [Tools.vue](docs/.vitepress/theme/Tools.vue)、[Terminal.vue](docs/.vitepress/theme/Terminal.vue) |
+| 技术原理演示 | [Lab.vue](docs/.vitepress/theme/Lab.vue)、[演示目录](docs/.vitepress/theme/catalog.js)、[scenarios.js](docs/.vitepress/theme/scenarios.js)、[structures.js](docs/.vitepress/theme/structures.js) |
 | 知识库索引 | [notes.data.js](docs/.vitepress/theme/notes.data.js) 自动收录 `docs/notes/*.md` 中的标题、摘要、日期和标签 |
 
 技术栈图标保存在 [tech](docs/public/tech/)，来源包括 [Devicon 2.17.0](https://github.com/devicons/devicon/tree/v2.17.0/icons)（[MIT 许可](docs/public/tech/devicon-license.txt)）、[VitePress](https://vitepress.dev/vitepress-logo-mini.svg) 和 [MyBatis](https://mybatis.org/images/mybatis-logo.png)。JVM、HTTP 与 Agent 使用自绘符号。

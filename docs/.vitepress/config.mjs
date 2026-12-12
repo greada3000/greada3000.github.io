@@ -88,6 +88,7 @@ export default defineConfig({
       { text: "知识库", link: "/notes", activeMatch: "^/notes" },
       { text: "项目", link: "/projects" },
       { text: "更多", items: [
+        { text: "技术原理演示", link: "/lab" },
         { text: "学习星图", link: "/atlas" },
         { text: "开发工具箱", link: "/tools" },
         { text: "资源导航", link: "/resources" },

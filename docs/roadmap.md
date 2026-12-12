@@ -9,7 +9,7 @@ next: false
 
 # 学习资料
 
-29 份学习文档，按主题整理。长文保留分段阅读，可通过左侧目录切换章节，或使用顶部搜索查找正文。每段上方均可下载完整 Markdown 原文。
+30 份学习文档，按主题整理。长文保留分段阅读，可通过左侧目录切换章节，或使用顶部搜索查找正文。每段上方均可下载完整 Markdown 原文。
 
 ## Agent 与项目实践
 
@@ -53,6 +53,7 @@ next: false
 - [后端与 Agent 进阶技术：分类教学与实战路线 · 1 段](/study/advanced-guide/)
 - [计算机网络与 HTTP：从一次请求到超时排查 · 3 段](/study/networking-http/)
 - [操作系统与 Linux：让服务可运行、可诊断、可恢复 · 3 段](/study/os-linux/)
+- [Bash 常用命令与脚本编程：从终端操作到日志分析 · 5 段](/study/bash/)
 - [自动化测试与 CI/CD：从“能运行”到“可以交付” · 3 段](/study/testing-cicd/)
 - [Nginx 与 HTTPS：代理、路径、超时与上线检查 · 3 段](/study/nginx-https/)
 - [可观测性与性能分析：用证据回答“为什么慢” · 3 段](/study/observability-performance/)

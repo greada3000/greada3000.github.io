@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict'
+import {catalog,defaults,groups} from '../docs/.vitepress/theme/toolCatalog.js'
+import {evaluateRegex} from '../docs/.vitepress/theme/regexEngine.js'
+import {cron} from '../docs/.vitepress/theme/toolOps.js'
+const get=id=>catalog.find(t=>t.id===id)
+const run=(id,s,o={},other='')=>get(id).run(s,{...defaults(get(id)),...o},other)
+assert.equal(new Set(catalog.map(t=>t.id)).size,catalog.length)
+assert.deepEqual(new Set(catalog.map(t=>t.group)),new Set(groups))
+for(const t of catalog)if(t.run)assert.ok(await run(t.id,t.sample),t.id)
+const test=(pattern,flags,source,replacement='')=>evaluateRegex({pattern,flags,source,replacement})
+const m=test('(?<name>[a-z]+)([0-9]+)','gi','ab12 CD34','$2:$<name>')
+assert.equal(m.output,'12:ab 34:CD')
+assert.equal(m.matches[1].named.name,'CD')
+assert.deepEqual(m.matches[0].groups,['ab','12'])
+assert.deepEqual(test('(?=.)','gu','😃a').matches.map(m=>m.index),[0,2])
+assert.equal(test('a','','aa','b').output,'ba')
+assert.equal(test('z','g','abc').matches.length,0)
+assert.throws(()=>test('[','g',''))
+assert.throws(()=>test('a','g','a'.repeat(501)))
+const replies=[]
+globalThis.self={postMessage:message=>replies.push(message)}
+await import('../docs/.vitepress/theme/regex.worker.js')
+assert.deepEqual(replies.shift(),{ready:true})
+self.onmessage({data:{pattern:'(abc)',flags:'g',source:'abc abc',replacement:'[$1]'}})
+assert.equal(replies.shift().output,'[abc] [abc]')
+self.onmessage({data:{pattern:'[',flags:'g',source:'abc',replacement:''}})
+assert.ok(replies.shift().error)
+delete globalThis.self
+assert.equal(run('diff','a\nb',{},'a\nx\nb'),'+ 2  x')
+assert.match(run('java',get('java').sample),/List<TagsItem>/)
+assert.match(run('ts',get('ts').sample),/interface Author/)
+assert.match(run('sql',"select 'where from' from tbl"),/'where from'\nFROM/)
+assert.equal(run('in',"a'b,a'b",{kind:'字符串'}),"WHERE id IN ('a''b')")
+assert.equal(run('mybatis',"Preparing: SELECT '?', ?\nParameters: 1(Integer)"),"SELECT '?', 1")
+assert.throws(()=>run('docker','docker run --bogus web'))
+assert.match(run('docker','docker run -p 80:80 --name foo web'),/container_name: "foo"/)
+assert.equal(run('units','8').includes('1 MB/s'),true)
+assert.match(run('chmod','rwxr-x---'),/^750/)
+assert.throws(()=>run('cron','60 * * * *'))
+assert.match(cron('0 0 29 2 *',defaults(get('cron')),new Date(2026,0,1)),/2028/)
+assert.throws(()=>run('rag','text',{size:3,overlap:3}))
+assert.equal(run('markdown','a\tb\nx\ty'), '| a | b |\n| --- | --- |\n| x | y |')
+console.log(catalog.length+' 个工具的目录、文本示例与边界检查通过')

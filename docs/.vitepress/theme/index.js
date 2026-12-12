@@ -17,6 +17,7 @@ import './workspace.css'
 import Terminal from './Terminal.vue'
 
 const panels = {
+  'lab.md': defineAsyncComponent(() => import('./Lab.vue')),
   'about.md': Orbit,
   'atlas.md': defineAsyncComponent(() => import('./Atlas.vue')),
   'tools.md': defineAsyncComponent(() => import('./Tools.vue')),

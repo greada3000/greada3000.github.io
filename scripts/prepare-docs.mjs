@@ -39,6 +39,7 @@ const entries = [
   ["后端与Agent进阶学习路线", "advanced-guide", "后端与 Agent 进阶"],
   ["01-计算机网络与HTTP", "networking-http", "后端与 Agent 进阶"],
   ["02-操作系统与Linux", "os-linux", "后端与 Agent 进阶"],
+  ["Bash常用命令与脚本编程", "bash", "后端与 Agent 进阶"],
   ["03-自动化测试与CICD", "testing-cicd", "后端与 Agent 进阶"],
   ["04-Nginx与HTTPS", "nginx-https", "后端与 Agent 进阶"],
   ["05-可观测性与性能分析", "observability-performance", "后端与 Agent 进阶"],

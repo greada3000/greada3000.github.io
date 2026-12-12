@@ -30,6 +30,8 @@ sidebar: false
 
 ## 站内快捷方式
 
-[学习星图](/atlas) [开发工具箱](/tools) [成长时间线](/timeline)
+[正则表达式测试](/tools?tool=regex) [Cron 生成与解析](/tools?tool=cron) [MyBatis 日志还原](/tools?tool=mybatis)
+
+[技术原理演示](/lab) [学习星图](/atlas) [开发工具箱](/tools) [成长时间线](/timeline)
 
 按 **Alt + G** 打开站内终端。输入 `random` 随机打开一份教程，`stars` 进入星图，`help` 查看命令。
