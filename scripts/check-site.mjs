@@ -2,6 +2,7 @@ import { readdir, readFile, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
+import { listContent } from './content-folders.mjs'
 import MarkdownIt from 'markdown-it'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
@@ -26,8 +27,20 @@ async function walk(dir) {
   }
   return result
 }
+const studyFiles = listContent(path.join(root, 'study'))
+assert.deepEqual(catalog.map(d => d.sourcePath).sort(), studyFiles.map(f => f.sourcePath).sort())
+const noteIndex = await readHtml(path.join(dist, 'notes.html'))
+const noteGroups = [...noteIndex.matchAll(/<h2\b[^>]*>(.*?)<\/h2>/gs)]
+  .map(([, html]) => html.replace(/<[^>]+>/g, '').replace(/ · \d+$/, '').trim())
+for (const { filename, category } of listContent(path.join(root, 'docs/notes'))) {
+  const page = filename.slice(0, -3) + '.html'
+  await stat(path.join(dist, 'notes', page))
+  assert.ok([page, encodeURI(page)].some(p => noteIndex.includes('notes/' + p)), '笔记未收录：' + filename)
+  assert.ok(noteGroups.includes(category.replaceAll('&', '&amp;')), '知识库缺少分类：' + category)
+}
 for (const doc of catalog) {
-  const original = await readFile(path.join(root, 'study', doc.filename), 'utf8')
+  assert.equal(doc.category, studyFiles.find(f => f.sourcePath === doc.sourcePath).category)
+  const original = await readFile(path.join(root, 'study', doc.sourcePath), 'utf8')
   assert.equal(await readFile(path.join(dist, 'sources', doc.filename), 'utf8'), original, `原文下载不完整：${doc.filename}`)
   const generatedCode = []
   for (const [index] of doc.segments.entries()) {

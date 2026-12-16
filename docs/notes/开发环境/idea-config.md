@@ -1,6 +1,5 @@
 ---
 title: IntelliJ IDEA 常用配置
-category: 开发环境
 tags: [Java, IDEA, Maven]
 summary: 按项目 SDK、导入器、运行环境和代码风格逐项核验。
 date: '2026-12-12'

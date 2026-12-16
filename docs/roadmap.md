@@ -9,11 +9,14 @@ next: false
 
 # 学习资料
 
-30 份学习文档，按主题整理。长文保留分段阅读，可通过左侧目录切换章节，或使用顶部搜索查找正文。每段上方均可下载完整 Markdown 原文。
+35 份学习文档，按主题整理。长文保留分段阅读，可通过左侧目录切换章节，或使用顶部搜索查找正文。每段上方均可下载完整 Markdown 原文。
 
 ## Agent 与项目实践
 
 - [Agent 开发详细学习路线：从入门到生产实践 · 12 段](/study/agent-guide/)
+- [Agent 八大核心能力详解与实战 · 8 段](/study/agent-practice/)
+- [Agent 工具、技能、记忆与协作六讲 · 6 段](/study/agent-core/)
+- [Agent 工程化实战七讲 · 7 段](/study/agent-engineering/)
 - [StudyPilot 智能学习 Agent 项目设计与实施计划：Java / Python 双路线 · 13 段](/study/studypilot/)
 
 ## Java 基础与工程
@@ -44,9 +47,11 @@ next: false
 
 - [Docker 详细使用教程：从入门到项目实战 · 11 段](/study/docker/)
 
-## Go 与后端开发
+## 编程语言入门
 
 - [Go 语言从入门到高级详细学习教程 · 18 段](/study/go-guide/)
+- [Rust 从入门到高级详细教程 · 26 段](/study/rust-guide/)
+- [C++ 从入门到高级详细教程 · 16 段](/study/cpp-guide/)
 
 ## 后端与 Agent 进阶
 

@@ -284,4 +284,4 @@ curl -i --max-time 0.5 'http://127.0.0.1:18080/slow?seconds=2'
 - [MDN：HTTP 概览](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Overview)
 - [RFC 9110：HTTP Semantics](https://www.rfc-editor.org/rfc/rfc9110.html)
 - [curl 手册](https://curl.se/docs/manpage.html)
-- 继续学习：[Nginx 与 HTTPS](./04-Nginx与HTTPS.md)、[NIO 专题](./Java-NIO详细学习教程.md)。
+- 继续学习：[Nginx 与 HTTPS](./04-Nginx与HTTPS.md)、[NIO 专题](../Java%20基础与工程/Java-NIO详细学习教程.md)。

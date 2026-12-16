@@ -1,6 +1,5 @@
 ---
 title: tmux 与 GNU Screen 常用命令
-category: 常用命令
 tags: [Linux, tmux, screen, SSH]
 summary: 用计时任务练习 SSH 断线重连，掌握会话管理、窗口切换、分屏和历史回看，文末附快捷键对照表。
 date: '2026-12-12'

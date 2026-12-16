@@ -22,13 +22,13 @@
 
 本套教学补足跨技术的基础和工程流程，不重新复制一份完整 Spring、Redis 或 JVM 教程。
 
-- Java 语法不熟：先读 [Java 基础](./Java阶段1-3详细教程.md)。
-- Git、Maven、JUnit 入门：配合 [工程能力教程](./Java阶段4-开发工具与工程能力详细教程.md)。
-- 事务、索引、JDBC：配合 [数据库教程](./Java阶段5-数据库详细教程.md)。
-- Java 运行期排障：配合 [JVM 教程](./Java-JVM详细学习教程.md)。
-- 网络 Buffer/Selector：在理解本套网络篇之后进入 [NIO 教程](./Java-NIO详细学习教程.md)。
-- 容器命令与镜像构建：配合 [Docker 教程](./Docker详细使用教程.md)。
-- 项目验收以 [TaskHub 项目书](./TaskHub项目需求说明书.md) 或 [StudyPilot 项目书](./StudyPilot智能学习Agent项目设计与实施计划.md) 为准。
+- Java 语法不熟：先读 [Java 基础](../Java%20基础与工程/Java阶段1-3详细教程.md)。
+- Git、Maven、JUnit 入门：配合 [工程能力教程](../Java%20基础与工程/Java阶段4-开发工具与工程能力详细教程.md)。
+- 事务、索引、JDBC：配合 [数据库教程](../数据库与中间件/Java阶段5-数据库详细教程.md)。
+- Java 运行期排障：配合 [JVM 教程](../Java%20基础与工程/Java-JVM详细学习教程.md)。
+- 网络 Buffer/Selector：在理解本套网络篇之后进入 [NIO 教程](../Java%20基础与工程/Java-NIO详细学习教程.md)。
+- 容器命令与镜像构建：配合 [Docker 教程](../开发与部署/Docker详细使用教程.md)。
+- 项目验收以 [TaskHub 项目书](../Java%20基础与工程/TaskHub项目需求说明书.md) 或 [StudyPilot 项目书](../Agent%20与项目实践/StudyPilot智能学习Agent项目设计与实施计划.md) 为准。
 
 ## 3. 统一实验约定
 

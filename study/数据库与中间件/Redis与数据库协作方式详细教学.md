@@ -3321,7 +3321,7 @@ kill 消费者(场景B 时机)      → 重复删除无害, 最终一致
 - [Spring Data Redis：事务支持](https://docs.spring.io/spring-data/redis/reference/redis/transactions.html)
 - [Microservices.io：Transactional Outbox](https://microservices.io/patterns/data/transactional-outbox.html)
 
-本目录配套资料：[Redis 详细学习教程](./Redis学习文档.md)、[Java 阶段 5 数据库详细教程](./Java阶段5-数据库详细教程.md)、[Java Spring Boot 详细学习教程](./Java-SpringBoot详细学习教程.md)。命令、Java 客户端与基础运维在通用教程学习，本篇专门研究跨存储协作与一致性。
+本目录配套资料：[Redis 详细学习教程](./Redis学习文档.md)、[Java 阶段 5 数据库详细教程](./Java阶段5-数据库详细教程.md)、[Java Spring Boot 详细学习教程](../Spring%20与%20Web%20开发/Java-SpringBoot详细学习教程.md)。命令、Java 客户端与基础运维在通用教程学习，本篇专门研究跨存储协作与一致性。
 
 ---
 

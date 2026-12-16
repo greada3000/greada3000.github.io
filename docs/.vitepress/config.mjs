@@ -46,6 +46,10 @@ for (const doc of catalog)
   ];
 
 export default defineConfig({
+  // Keep existing bookmarks and search results independent of folder names.
+  rewrites(id) {
+    return id.startsWith("notes/") ? "notes/" + id.split("/").at(-1) : id;
+  },
   lang: "zh-CN",
   title: "Greada",
   titleTemplate: ":title · Greada",

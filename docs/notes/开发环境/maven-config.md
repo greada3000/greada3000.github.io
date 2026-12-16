@@ -1,6 +1,5 @@
 ---
 title: Maven 配置与依赖排查
-category: 开发环境
 tags: [Java, Maven, 构建]
 summary: 分清 settings.xml、pom.xml 和 Wrapper 的职责，定位仓库与依赖冲突。
 date: '2026-12-12'

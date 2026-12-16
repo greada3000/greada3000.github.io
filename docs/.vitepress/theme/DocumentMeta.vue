@@ -16,6 +16,6 @@ const { frontmatter } = useData()
       ><span aria-hidden="true">← </span>上一段</a>
       <span class="document-progress">第 {{ frontmatter.segment }} 段 / 共 {{ frontmatter.segmentCount }} 段</span>
     </div>
-    <a class="source-download" :href="withBase('/sources/' + encodeURIComponent(frontmatter.sourceFile))" :download="frontmatter.sourceFile">下载 Markdown 原文</a>
+    <a class="source-download" :href="withBase('/sources/' + encodeURIComponent(frontmatter.sourceFile).replaceAll('%2B', '+'))" :download="frontmatter.sourceFile">下载 Markdown 原文</a>
   </div>
 </template>

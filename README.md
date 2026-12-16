@@ -27,19 +27,19 @@ pnpm run dev --port 5173
 
 ## 内容与阅读功能
 
-当前共 30 份学习文档，按以下主题组织：
+当前共 35 份学习文档，按以下主题组织：
 
 | 分类 | 主要内容 |
 |---|---|
-| Agent 与项目实践 | Agent 学习路线、StudyPilot 项目设计与实施 |
+| Agent 与项目实践 | Agent 学习路线、八大核心能力实战、工具与协作六讲、工程化实战七讲、StudyPilot 项目设计与实施 |
 | Java 基础与工程 | Java 基础、工程工具、JVM、并发、NIO、TaskHub 项目 |
 | Spring 与 Web 开发 | Spring、Spring Boot、Spring MVC、Session 与 JWT |
 | 数据库与中间件 | SQL、MyBatis、Redis、缓存一致性、消息队列 |
 | 开发与部署 | Docker 使用与项目部署 |
-| Go 与后端开发 | Go 从入门到高级的系统教程 |
+| 编程语言入门 | Go、Rust 与 C++，涵盖语言基础、并发和项目实践 |
 | 后端与 Agent 进阶 | 网络、Linux、Bash 脚本、测试、Nginx、性能、系统设计、Python、Vue 与算法面试 |
 
-进阶教程可从[分类总览与实战路线](study/后端与Agent进阶学习路线.md)开始，再结合 [TaskHub](study/TaskHub项目需求说明书.md) 或 [StudyPilot](study/StudyPilot智能学习Agent项目设计与实施计划.md) 完成项目。
+进阶教程可从[分类总览与实战路线](study/后端与%20Agent%20进阶/后端与Agent进阶学习路线.md)开始，再结合 [TaskHub](study/Java%20基础与工程/TaskHub项目需求说明书.md) 或 [StudyPilot](study/Agent%20与项目实践/StudyPilot智能学习Agent项目设计与实施计划.md) 完成项目。
 
 - 全文搜索支持中文与英文关键词，结果可以直接跳转到正文标题。
 - 长文自动分段，提供分段目录、本段大纲和上下段导航；顶部「上一段」按钮从第二段开始显示。
@@ -63,14 +63,14 @@ pnpm run dev --port 5173
 ## 目录说明
 
 ```text
-study/                         学习教程 Markdown 原文
+study/<分类>/                   学习教程 Markdown 原文
 scripts/
   prepare-docs.mjs              文档清单、分类、分段与目录生成
   check-site.mjs                静态页面与原文完整性检查
 docs/
   index.md                     首页内容与入口
   about.md / projects.md        关于与项目页
-  notes.md / notes/             知识库入口与独立笔记
+  notes.md / notes/<分类>/      知识库入口与独立笔记
   changelog.md                 网站更新日志
   roadmap.md                   自动生成的学习首页（纳入 Git）
   study/                       自动生成的分段页（忽略）
@@ -87,21 +87,32 @@ assets/                        保留的旧版静态资源
 
 ## 新增与修改学习文档
 
-### 1. 编辑原文
+### 1. 按文件夹添加文章
 
-学习教程以 `study/*.md` 为唯一内容源。每篇文档使用一个一级标题，其余内容按章节组织。栏目页与知识库笔记则在 `docs/` 中维护。
+学习资料放到 `study/分类名/`，知识库笔记放到 `docs/notes/分类名/`。例如要在两个栏目都加「云原生」，可以分别创建以下文件。
 
-修改原文后重新运行 `pnpm run dev` 或 `pnpm run build`，生成分段与下载文件。开发服务运行期间，也可以执行 `pnpm run prepare:docs` 刷新这些内容；主题和普通页面修改支持热更新。
-
-### 2. 配置分类与地址
-
-将新 Markdown 放入 `study/` 后，未登记的文件会自动进入「其他资料」，以文件名生成路径。需要指定分类、英文地址或排列顺序时，在 [prepare-docs.mjs](scripts/prepare-docs.mjs) 的 `entries` 中登记：
-
-```js
-["文档文件名（不含 .md）", "english-slug", "分类名称"],
+```text
+study/云原生/Kubernetes入门.md
+docs/notes/云原生/kubectl.md
 ```
 
-例如 `english-slug` 对应 `/study/english-slug/`。文件名与路径标识应保持唯一，后续修改前先检查已有链接。
+一级文件夹名就是页面分类。子目录内的文章归入同一个一级分类。根目录散放的 Markdown 归入「未分类」，空目录不展示。移动文章到另一分类后重新构建即可，文件头无需填写 `category`。
+
+学习资料以一级标题开头，后续章节用二级标题。知识库笔记可直接写一级标题和正文，也可以在开头加上以下信息，方便搜索和筛选。
+
+```yaml
+---
+title: kubectl 常用命令
+summary: 查看工作负载与日志。
+tags: [Kubernetes, 运维]
+date: '2026-12-16'
+sidebar: false
+---
+```
+
+### 2. 保持链接稳定
+
+每个栏目内文件名应唯一，建议用短英文和连字符，知识库不要使用 `index.md`。知识库地址沿用 `/notes/kubectl.html`，学习资料默认按文件名生成地址。已有学习资料的英文地址和阅读顺序由 [prepare-docs.mjs](scripts/prepare-docs.mjs) 中的 `aliases` 保留。添加分类无需修改代码。
 
 ### 3. 生成与核对
 
@@ -112,7 +123,7 @@ pnpm run check
 
 生成器优先在相隔约 120 行以上的一级或二级标题处分段，也会在约 240 行后的完整顶层内容块边界分段。代码块、表格和列表不会从中间切开，因此实际段长可能超过阈值。
 
-同目录的 `./文档名.md` 链接和已存在标题锚点会被解析到相应分段。新增或改名后运行检查，核对目录、正文跳转和原文下载。
+同目录的 `./文档名.md`、跨目录的 `../分类名/文档名.md` 链接和已存在标题锚点会被解析到相应分段。新增或改名后运行检查，核对目录、正文跳转和原文下载。
 
 提交源文档、配置、脚本，以及自动更新的 `docs/roadmap.md`。生成的分段页、下载副本、清单、缓存及构建产物由 `.gitignore` 排除。
 
@@ -133,7 +144,7 @@ pnpm run check
 | 学习星图和划词批注 | [Atlas.vue](docs/.vitepress/theme/Atlas.vue)、[Annotations.vue](docs/.vitepress/theme/Annotations.vue) |
 | 工具箱与站内终端 | [Tools.vue](docs/.vitepress/theme/Tools.vue)、[Terminal.vue](docs/.vitepress/theme/Terminal.vue) |
 | 技术原理演示 | [Lab.vue](docs/.vitepress/theme/Lab.vue)、[演示目录](docs/.vitepress/theme/catalog.js)、[scenarios.js](docs/.vitepress/theme/scenarios.js)、[structures.js](docs/.vitepress/theme/structures.js) |
-| 知识库索引 | [notes.data.js](docs/.vitepress/theme/notes.data.js) 自动收录 `docs/notes/*.md` 中的标题、摘要、日期和标签 |
+| 知识库索引 | [notes.data.js](docs/.vitepress/theme/notes.data.js) 自动收录 `docs/notes/**/*.md` 中的标题、摘要、日期和标签 |
 
 技术栈图标保存在 [tech](docs/public/tech/)，来源包括 [Devicon 2.17.0](https://github.com/devicons/devicon/tree/v2.17.0/icons)（[MIT 许可](docs/public/tech/devicon-license.txt)）、[VitePress](https://vitepress.dev/vitepress-logo-mini.svg) 和 [MyBatis](https://mybatis.org/images/mybatis-logo.png)。JVM、HTTP 与 Agent 使用自绘符号。
 
@@ -162,7 +173,7 @@ GitHub Pages 使用仓库的 [deploy.yml](.github/workflows/deploy.yml)：
 
 - **改了原文但页面没变化**：重新生成文档；普通页面与主题文件通常由开发服务热更新。
 - **检查提示缺少文件**：先运行 `pnpm run build`，再运行 `pnpm run check`。
-- **新增文档分类不符合预期**：检查 `entries` 登记；未登记文档默认归入「其他资料」。
+- **新增文档分类不符合预期** 请检查一级文件夹名，重新运行 `pnpm run build` 并重启预览服务。
 - **旧文档地址打不开**：已删除原文对应的旧分段跳转页已移除；`/read.html?doc=文件名.md&segment=段号` 仅兼容当前仍存在的文档。
 
 历史内容合并与界面调整记录在[更新日志](docs/changelog.md)，当前分类和内容以学习首页为准。

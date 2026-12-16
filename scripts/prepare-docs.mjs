@@ -8,59 +8,60 @@ import {
 } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
+import { listContent } from "./content-folders.mjs";
 import MarkdownIt from "markdown-it";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const parser = new MarkdownIt({ html: false });
-const entries = [
-  ["Agent详细开发学习路线", "agent-guide", "Agent 与项目实践"],
-  [
-    "StudyPilot智能学习Agent项目设计与实施计划",
-    "studypilot",
-    "Agent 与项目实践",
-  ],
-  ["Java阶段1-3详细教程", "java-basics", "Java 基础与工程"],
-  ["Java阶段4-开发工具与工程能力详细教程", "java-tooling", "Java 基础与工程"],
-  ["Java-JVM详细学习教程", "java-jvm", "Java 基础与工程"],
-  ["Java-多线程与并发编程详细学习教程", "java-concurrency", "Java 基础与工程"],
-  ["Java-NIO详细学习教程", "java-nio", "Java 基础与工程"],
-  ["TaskHub项目需求说明书", "taskhub", "Java 基础与工程"],
-  ["Java-Spring详细学习教程", "java-spring", "Spring 与 Web 开发"],
-  ["Java-SpringBoot详细学习教程", "java-springboot", "Spring 与 Web 开发"],
-  ["Java-SpringMVC详细学习教程", "java-springmvc", "Spring 与 Web 开发"],
-  ["Java-登录认证-Session与JWT详细学习教程", "java-auth", "Spring 与 Web 开发"],
-  ["Java阶段5-数据库详细教程", "java-database", "数据库与中间件"],
-  ["Java-MyBatis详细学习教程", "java-mybatis", "数据库与中间件"],
-  ["Redis学习文档", "redis", "数据库与中间件"],
-  ["Redis与数据库协作方式详细教学", "redis-database", "数据库与中间件"],
-  ["消息队列详细学习教程", "message-queue", "数据库与中间件"],
-  ["Docker详细使用教程", "docker", "开发与部署"],
-  ["Go语言从入门到高级详细学习教程", "go-guide", "Go 与后端开发"],
-  ["后端与Agent进阶学习路线", "advanced-guide", "后端与 Agent 进阶"],
-  ["01-计算机网络与HTTP", "networking-http", "后端与 Agent 进阶"],
-  ["02-操作系统与Linux", "os-linux", "后端与 Agent 进阶"],
-  ["Bash常用命令与脚本编程", "bash", "后端与 Agent 进阶"],
-  ["03-自动化测试与CICD", "testing-cicd", "后端与 Agent 进阶"],
-  ["04-Nginx与HTTPS", "nginx-https", "后端与 Agent 进阶"],
-  ["05-可观测性与性能分析", "observability-performance", "后端与 Agent 进阶"],
-  [
-    "06-软件设计与分布式系统基础",
-    "system-design-distributed",
-    "后端与 Agent 进阶",
-  ],
-  ["07-Python与Agent后端", "python-agent", "后端与 Agent 进阶"],
-  ["08-前端基础与Vue", "frontend-vue", "后端与 Agent 进阶"],
-  ["09-数据结构算法与面试贯通", "algorithms-interview", "后端与 Agent 进阶"],
-];
-
-// Keep source Markdown authoritative; generated pages are never edited by hand.
-for (const filename of await readdir(path.join(root, "study"))) {
-  if (
-    filename.endsWith(".md") &&
-    !entries.some(([name]) => name + ".md" === filename)
-  ) {
-    entries.push([filename.slice(0, -3), filename.slice(0, -3), "其他资料"]);
-  }
+// Preserve historical URLs and reading order. Categories come only from folders.
+const aliases = new Map([
+  ["Agent详细开发学习路线","agent-guide"],
+  ["Agent八大核心能力详解与实战","agent-practice"],
+  ["Agent工具技能记忆与协作六讲","agent-core"],
+  ["Agent工程化实战七讲","agent-engineering"],
+  ["StudyPilot智能学习Agent项目设计与实施计划","studypilot"],
+  ["Java阶段1-3详细教程","java-basics"],
+  ["Java阶段4-开发工具与工程能力详细教程","java-tooling"],
+  ["Java-JVM详细学习教程","java-jvm"],
+  ["Java-多线程与并发编程详细学习教程","java-concurrency"],
+  ["Java-NIO详细学习教程","java-nio"],
+  ["TaskHub项目需求说明书","taskhub"],
+  ["Java-Spring详细学习教程","java-spring"],
+  ["Java-SpringBoot详细学习教程","java-springboot"],
+  ["Java-SpringMVC详细学习教程","java-springmvc"],
+  ["Java-登录认证-Session与JWT详细学习教程","java-auth"],
+  ["Java阶段5-数据库详细教程","java-database"],
+  ["Java-MyBatis详细学习教程","java-mybatis"],
+  ["Redis学习文档","redis"],
+  ["Redis与数据库协作方式详细教学","redis-database"],
+  ["消息队列详细学习教程","message-queue"],
+  ["Docker详细使用教程","docker"],
+  ["Go语言从入门到高级详细学习教程","go-guide"],
+  ["Rust从入门到实战详细教程","rust-guide"],
+  ["C++从入门到高级详细教程","cpp-guide"],
+  ["后端与Agent进阶学习路线","advanced-guide"],
+  ["01-计算机网络与HTTP","networking-http"],
+  ["02-操作系统与Linux","os-linux"],
+  ["Bash常用命令与脚本编程","bash"],
+  ["03-自动化测试与CICD","testing-cicd"],
+  ["04-Nginx与HTTPS","nginx-https"],
+  ["05-可观测性与性能分析","observability-performance"],
+  ["06-软件设计与分布式系统基础","system-design-distributed"],
+  ["07-Python与Agent后端","python-agent"],
+  ["08-前端基础与Vue","frontend-vue"],
+  ["09-数据结构算法与面试贯通","algorithms-interview"],
+]);
+const order = new Map([...aliases.keys()].map((name, i) => [name, i]));
+const studyRoot = path.join(root, "study");
+const entries = listContent(studyRoot).map(({ filename, sourcePath, category }) => {
+  const name = filename.slice(0, -3);
+  const slug = aliases.get(name) ?? name.replace(/[^\p{L}\p{N}_-]+/gu, "-");
+  return [name, slug, category, sourcePath];
+}).sort(([a], [b]) => (order.get(a) ?? Infinity) - (order.get(b) ?? Infinity));
+const usedSlugs = new Set();
+for (const [, slug] of entries) {
+  if (!slug || usedSlugs.has(slug.toLowerCase())) throw new Error("学习页面地址冲突：" + slug);
+  usedSlugs.add(slug.toLowerCase());
 }
 const routeFor = (slug, page = 1) =>
   `/study/${slug}/${page === 1 ? "" : page + ".html"}`;
@@ -82,10 +83,10 @@ for (const filename of await readdir(sourceDownloads)) {
     await rm(path.join(sourceDownloads, filename));
 }
 
-for (const [name, slug, category] of entries) {
+for (const [name, slug, category, sourcePath] of entries) {
   const filename = name + ".md";
   const source = (
-    await readFile(path.join(root, "study", filename), "utf8")
+    await readFile(path.join(studyRoot, sourcePath), "utf8")
   ).replace(/\r\n/g, "\n");
   const lines = source.split("\n");
   const tokens = parser.parse(source, {});
@@ -150,9 +151,9 @@ for (const [name, slug, category] of entries) {
     // Vue templates must not interpret Java generics, placeholders, or {{ examples }}.
     // VitePress's default fenced-code renderer already protects code with v-pre.
     content = content.replace(
-      /\]\(\.\/([^\s)]+\.md)(#[^)]*)?\)/g,
+      /\]\(\.{1,2}\/([^\s)]+\.md)(#[^)]*)?\)/g,
       (match, file, hash = "") => {
-        const target = fileRoutes.get(decodeURIComponent(file));
+        const target = fileRoutes.get(path.posix.basename(decodeURIComponent(file)));
         return target ? `](${target}${hash})` : match;
       },
     );
@@ -185,11 +186,12 @@ for (const [name, slug, category] of entries) {
     );
   }
   await copyFile(
-    path.join(root, "study", filename),
+    path.join(studyRoot, sourcePath),
     path.join(root, "docs/public/sources", filename),
   );
   catalog.push({
     filename,
+    sourcePath,
     slug,
     title,
     category,
@@ -214,14 +216,14 @@ for (const doc of catalog) {
         if (/^\s*```/.test(line)) fenced = !fenced;
         if (fenced || /^ {4}|^\t/.test(line)) return line;
         return line.replace(
-          /\]\((#[^)]*|\/study\/[^)]+|\.\/[^)]+\.md(?:#[^)]*)?)\)/g,
+          /\]\((#[^)]*|\/study\/[^)]+|\.{1,2}\/[^)]+\.md(?:#[^)]*)?)\)/g,
           (match, href) => {
             const [pathname, fragment = ""] = href.split("#");
             let target = pathname
               ? catalog.find((item) => item.link === pathname)
               : doc;
-            if (!target && pathname.startsWith("./")) {
-              const name = decodeURIComponent(pathname.slice(2));
+            if (!target && /^\.{1,2}\//.test(pathname)) {
+              const name = path.posix.basename(decodeURIComponent(pathname));
               target = catalog.find((item) => item.filename === name);
             }
             if (!target) return match;

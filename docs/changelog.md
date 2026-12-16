@@ -6,6 +6,18 @@ sidebar: false
 
 # 更新日志
 
+## 2026 年 12 月 17 日
+
+- 「Agent 与项目实践」新增 [Agent 工程化实战七讲](/study/agent-engineering/)，围绕 StudyPilot 的计划生成与审批，演练恢复、调度、可靠投递、评测、追踪和成本优化。
+
+- 「Agent 与项目实践」新增 [Agent 工具、技能、记忆与协作六讲](/study/agent-core/)，以错题复习为例，讲解 Function Calling、MCP、Skill、记忆、多 Agent 和 A2A。
+
+- 「Agent 与项目实践」新增 [Agent 八大核心能力详解与实战](/study/agent-practice/)，用七天学习计划串起检索、工具调用、人工确认、恢复和评测。
+
+- 「编程语言入门」新增 [C++ 从入门到高级](/study/cpp-guide/)，从基本类型、标准容器讲到资源管理、泛型、并发和 CMake 成绩统计项目。
+
+- 学习页的「Go 与后端开发」更名为「编程语言入门」，新增 [Rust 从入门到高级](/study/rust-guide/)，涵盖变量与数据结构、所有权、日志统计工具、异步 HTTP 服务、SQLite 事务和性能分析。
+
 ## 2026 年 12 月 12 日
 
 - 开发工具箱新增分类目录和独立链接。正则测试支持实时匹配、捕获组和替换预览，耗时过长时自动停止。

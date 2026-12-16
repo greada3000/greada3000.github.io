@@ -4,19 +4,19 @@ import { paintSky } from './atlasSky'
 import { withBase } from 'vitepress'
 import { books,load,progress } from './reading'
 
-const names=['Agent','StudyPilot','Java','工程','JVM','并发','NIO','TaskHub','Spring','Boot','MVC','认证','数据库','MyBatis','Redis','缓存','消息队列','Docker','Go','进阶','网络','Linux','测试','Nginx','监控','架构','Python','Vue','算法','Bash']
-const slugs='agent-guide studypilot java-basics java-tooling java-jvm java-concurrency java-nio taskhub java-spring java-springboot java-springmvc java-auth java-database java-mybatis redis redis-database message-queue docker go-guide advanced-guide networking-http os-linux testing-cicd nginx-https observability-performance system-design-distributed python-agent frontend-vue algorithms-interview bash'.split(' ')
-const paths=['Linux Bash','Java 工程 JVM 并发 NIO 网络 Nginx','Java Spring Boot MVC 认证','Spring MyBatis 数据库 缓存 Redis','Python Agent StudyPilot','Boot TaskHub 测试','Linux Docker 监控','网络 Go 并发','算法 Java','Vue MVC','监控 架构 消息队列 缓存','进阶 Linux','进阶 架构','进阶 算法','Agent 进阶','TaskHub Java']
+const names=['Agent','协作','工程化','实战','StudyPilot','Java','工程','JVM','并发','NIO','TaskHub','Spring','Boot','MVC','认证','数据库','MyBatis','Redis','缓存','消息队列','Docker','Go','进阶','网络','Linux','测试','Nginx','监控','架构','Python','Vue','算法','Bash','Rust','C++']
+const slugs='agent-guide agent-core agent-engineering agent-practice studypilot java-basics java-tooling java-jvm java-concurrency java-nio taskhub java-spring java-springboot java-springmvc java-auth java-database java-mybatis redis redis-database message-queue docker go-guide advanced-guide networking-http os-linux testing-cicd nginx-https observability-performance system-design-distributed python-agent frontend-vue algorithms-interview bash rust-guide cpp-guide'.split(' ')
+const paths=['Linux Bash','Go Rust C++ 并发','Java 工程 JVM 并发 NIO 网络 Nginx','Java Spring Boot MVC 认证','Spring MyBatis 数据库 缓存 Redis','Python Agent 实战 StudyPilot','Python 协作 Agent','Agent 工程化 StudyPilot','Boot TaskHub 测试','Linux Docker 监控','网络 Go 并发','算法 Java','Vue MVC','监控 架构 消息队列 缓存','进阶 Linux','进阶 架构','进阶 算法','Agent 进阶','TaskHub Java']
 const pairs=paths.flatMap(p=>p.split(' ').slice(1).map((v,i)=>[p.split(' ')[i],v]))
 const groups=[...new Set(books.map(b=>b.category))]
 
 const colors=['#8cdfff','#beadff','#70f4d3','#ffba79','#86acff','#ff9dc1','#c6e998']
 // x,y in landscape followed by x,y in portrait. Keep related paths together.
 const positions={
-  Python:[57,106,45,48],Agent:[154,65,132,70],StudyPilot:[250,94,324,38],
+  Python:[57,106,45,48],Agent:[154,65,132,70],协作:[77,38,35,104],工程化:[289,34,282,106],实战:[199,136,212,62],StudyPilot:[250,94,324,38],
   进阶:[146,198,55,156],算法:[268,181,145,174],Java:[386,229,218,239],
   工程:[372,113,233,146],JVM:[468,53,329,109],并发:[554,127,318,213],
-  NIO:[648,67,250,322],网络:[733,163,335,387],Go:[641,192,335,295],Nginx:[744,270,321,477],
+  NIO:[648,67,250,322],网络:[733,163,335,387],Go:[641,192,335,295],Rust:[651,266,235,410],'C++':[555,224,271,358],Nginx:[744,270,321,477],
   Bash:[55,177,31,212],Linux:[61,273,43,271],Docker:[64,388,32,376],监控:[159,357,88,329],
   架构:[224,277,124,400],消息队列:[268,384,52,455],缓存:[354,459,99,543],
   Redis:[233,466,39,633],数据库:[465,425,180,616],MyBatis:[493,326,184,511],

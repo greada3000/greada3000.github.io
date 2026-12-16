@@ -404,5 +404,5 @@ ORM 把对象与关系存取联系起来，不会自动设计好事务和查询�
 - [FastAPI 教程](https://fastapi.tiangolo.com/tutorial/)
 - [FastAPI 并发与 async/await](https://fastapi.tiangolo.com/async/)
 - [SQLAlchemy 2.0 Session 基础](https://docs.sqlalchemy.org/en/20/orm/session_basics.html)
-- [StudyPilot 项目书](./StudyPilot智能学习Agent项目设计与实施计划.md)
+- [StudyPilot 项目书](../Agent%20与项目实践/StudyPilot智能学习Agent项目设计与实施计划.md)
 - 返回 [分类总览](./后端与Agent进阶学习路线.md)

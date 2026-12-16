@@ -258,5 +258,5 @@ systemd 可以记录启动、退出、重启和日志，把服务生命周期从
 - [Linux proc 手册](https://man7.org/linux/man-pages/man5/proc.5.html)
 - [Linux signal 手册](https://man7.org/linux/man-pages/man7/signal.7.html)
 - [systemd.service](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html)
-- [JVM 排障教程](./Java-JVM详细学习教程.md)
+- [JVM 排障教程](../Java%20基础与工程/Java-JVM详细学习教程.md)
 - 下一篇：[自动化测试与 CI/CD](./03-自动化测试与CICD.md)。

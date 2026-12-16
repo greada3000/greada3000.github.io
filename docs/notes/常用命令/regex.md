@@ -1,6 +1,5 @@
 ---
 title: 常用正则表达式语法与实战速查
-category: 常用命令
 tags: [正则表达式, Regex, JavaScript, Java]
 summary: 从字符类、量词到捕获组与断言，练习日志筛选、数字提取、日期替换和文本清洗。
 date: '2026-12-12'
