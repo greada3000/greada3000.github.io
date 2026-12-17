@@ -8,6 +8,12 @@ sidebar: false
 
 ## 2026 年 12 月 17 日
 
+- 学习页新增「自动化测试」分类，收录 [Java 自动化测试](/study/java-testing/)、[Python 自动化测试](/study/python-testing/) 和 [AI Agent 与 RAG 评测](/study/agent-evaluation/)，每篇附独立实验项目。
+
+- 知识库新增 [Python Flask 入门与实战](/notes/flask-guide.html)，从第一个路由开始，实现带页面、JSON 接口、SQLite 存储和自动化测试的学习清单。
+
+- 学习页新增 [Agent 基础与原理五讲](/study/agent-foundations/)、[RAG 与知识库六讲](/study/rag-guide/) 和 [Agent 框架实战四讲](/study/agent-frameworks/)，附可在本地运行的课程问答实验。
+
 - 「Agent 与项目实践」新增 [Agent 工程化实战七讲](/study/agent-engineering/)，围绕 StudyPilot 的计划生成与审批，演练恢复、调度、可靠投递、评测、追踪和成本优化。
 
 - 「Agent 与项目实践」新增 [Agent 工具、技能、记忆与协作六讲](/study/agent-core/)，以错题复习为例，讲解 Function Calling、MCP、Skill、记忆、多 Agent 和 A2A。

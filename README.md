@@ -27,11 +27,12 @@ pnpm run dev --port 5173
 
 ## 内容与阅读功能
 
-当前共 35 份学习文档，按以下主题组织：
+当前共 41 份学习文档，按以下主题组织：
 
 | 分类 | 主要内容 |
 |---|---|
-| Agent 与项目实践 | Agent 学习路线、八大核心能力实战、工具与协作六讲、工程化实战七讲、StudyPilot 项目设计与实施 |
+| Agent 与项目实践 | Agent 学习路线、基础与原理五讲、RAG 与知识库六讲、框架实战四讲、工具与协作六讲、工程化实战七讲、八大核心能力实战、StudyPilot 项目设计与实施 |
+| 自动化测试 | Java 与 Python 自动化测试、AI Agent 与 RAG 评测实战 |
 | Java 基础与工程 | Java 基础、工程工具、JVM、并发、NIO、TaskHub 项目 |
 | Spring 与 Web 开发 | Spring、Spring Boot、Spring MVC、Session 与 JWT |
 | 数据库与中间件 | SQL、MyBatis、Redis、缓存一致性、消息队列 |

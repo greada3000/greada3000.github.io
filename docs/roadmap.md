@@ -9,15 +9,24 @@ next: false
 
 # 学习资料
 
-35 份学习文档，按主题整理。长文保留分段阅读，可通过左侧目录切换章节，或使用顶部搜索查找正文。每段上方均可下载完整 Markdown 原文。
+41 份学习文档，按主题整理。长文保留分段阅读，可通过左侧目录切换章节，或使用顶部搜索查找正文。每段上方均可下载完整 Markdown 原文。
 
 ## Agent 与项目实践
 
 - [Agent 开发详细学习路线：从入门到生产实践 · 12 段](/study/agent-guide/)
+- [Agent 基础与原理五讲 · 5 段](/study/agent-foundations/)
+- [RAG 与知识库六讲 · 6 段](/study/rag-guide/)
+- [Agent 框架实战四讲 · 4 段](/study/agent-frameworks/)
 - [Agent 八大核心能力详解与实战 · 8 段](/study/agent-practice/)
 - [Agent 工具、技能、记忆与协作六讲 · 6 段](/study/agent-core/)
 - [Agent 工程化实战七讲 · 7 段](/study/agent-engineering/)
 - [StudyPilot 智能学习 Agent 项目设计与实施计划：Java / Python 双路线 · 13 段](/study/studypilot/)
+
+## 自动化测试
+
+- [Java 自动化测试从入门到高级 · 11 段](/study/java-testing/)
+- [Python 自动化测试从入门到高级 · 11 段](/study/python-testing/)
+- [AI Agent 与 RAG 自动化测试及评测实战 · 12 段](/study/agent-evaluation/)
 
 ## Java 基础与工程
 

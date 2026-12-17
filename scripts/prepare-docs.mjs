@@ -16,6 +16,12 @@ const parser = new MarkdownIt({ html: false });
 // Preserve historical URLs and reading order. Categories come only from folders.
 const aliases = new Map([
   ["Agent详细开发学习路线","agent-guide"],
+  ["Agent基础与原理五讲","agent-foundations"],
+  ["RAG与知识库六讲","rag-guide"],
+  ["Agent框架实战四讲","agent-frameworks"],
+  ["java-testing","java-testing"],
+  ["python-testing","python-testing"],
+  ["agent-evaluation","agent-evaluation"],
   ["Agent八大核心能力详解与实战","agent-practice"],
   ["Agent工具技能记忆与协作六讲","agent-core"],
   ["Agent工程化实战七讲","agent-engineering"],
@@ -100,13 +106,15 @@ for (const [name, slug, category, sourcePath] of entries) {
   let sectionTitle = "开篇";
   let label = sectionTitle;
   let hasContent = false;
+  const splitByChapter = category === "自动化测试" ||
+    ["agent-foundations", "rag-guide", "agent-frameworks"].includes(slug);
   for (const [index, token] of tokens.entries()) {
     const heading = token.type === "heading_open";
     const chapter = heading && /^h[12]$/.test(token.tag);
     const text = heading ? tokens[index + 1].content : "";
     const topLevel = token.level === 0 && token.nesting !== -1 && token.map;
     const distance = topLevel ? token.map[0] - startLine : 0;
-    if (hasContent && ((chapter && distance >= 120) || distance >= 240)) {
+    if (hasContent && ((chapter && (splitByChapter || distance >= 120)) || distance >= 240)) {
       sections.push({ start: startLine, end: token.map[0], label });
       startLine = token.map[0];
       label = heading ? text : sectionTitle + "（续）";
