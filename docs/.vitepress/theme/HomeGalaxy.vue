@@ -252,7 +252,7 @@ function star(i) {
     <button type="button" aria-label="点亮主星" :aria-expanded="revealed" @click="reveal"><b /></button>
     <div class="motto" role="status">{{ revealed ? '不愿群星与风远去' : '' }}</div>
     <nav v-if="!revealed" class="shortcuts" aria-label="星空探索">
-      <a :href="withBase('/atlas.html')">✦ 学习星图</a>
+      <a :href="withBase('/atlas.html')">推荐学习顺序</a>
       <a :href="withBase('/tools.html')">开发工具箱</a>
       <button title="Alt + G" @click="terminal">〉_ 终端</button>
     </nav>

@@ -5,6 +5,8 @@
 
 ---
 
+[下载第 20 章 Compose 实验](/examples/docker.zip)，包含两个服务的编排、页面、镜像构建和反向代理配置。
+
 ## 目录
 
 - [1. Docker 是什么](#1-docker-是什么)
@@ -25,6 +27,8 @@
 - [16. 常见误区](#16-常见误区)
 - [17. 命令速查表](#17-命令速查表)
 - [18. 学习练习](#18-学习练习)
+- [19. 进阶排错与面试边界补充](#19-进阶排错与面试边界补充)
+- [20. 从 Linux 内核到两服务交付实验](#20-从-linux-内核到两服务交付实验)
 
 ---
 
@@ -1610,3 +1614,104 @@ ARG/ENV 与后续 rm 不能让构建期秘密从镜像历史中可靠消失。�
 主进程需要接收并处理停止信号。exec 形式 ENTRYPOINT 有助于避免 shell 吞信号；确需 shell 时应正确 exec 目标进程。宽限期内先停止接纳新工作、完成或持久化在途工作，再关闭连接。
 
 卷存在不等于有备份。直接打包活跃数据库数据目录可能得到不一致快照；使用数据库支持的备份流程并做恢复演练。镜像回滚不能恢复被新版本迁移删除的列。练习中至少演示一次用备份恢复到新卷，而不是只验证备份命令退出码。
+
+## 20. 从 Linux 内核到两服务交付实验
+
+本实验把一个静态课程目录和一个内部内容源放进同一个 Compose 网络。用浏览器验证结果，再进入容器观察进程、文件、网络和内存上限。需要能运行 Linux 容器的 Docker Engine 或 Docker Desktop，以及 Compose v2。命令只针对本实验的独立项目。
+
+[下载本课增补实验](/examples/docker.zip)。
+
+### 20.1 先区分镜像、运行时和内核
+
+docker 客户端把创建容器的请求交给守护进程，后者协调镜像、网络和存储，再由容器运行时准备进程环境。镜像携带文件和启动配置。进程执行系统调用时使用运行它的 Linux 内核。Docker Desktop 上的 Linux 容器运行在 Linux 环境里，不能把 Windows 主机的进程编号直接当作 Linux 内核中的编号。
+
+Namespace 控制进程能看到的视图。PID 影响进程编号，mount 影响可见的挂载树，network 隔离接口、端口和路由，UTS 影响主机名。cgroup 对一组进程计量和限制资源。两个容器都能看到自己的 PID 1，却可能受到不同的内存上限。文件权限、进程能力和系统调用限制是另外的机制。
+
+### 20.2 从空目录搭好最小拓扑
+
+先准备镜像与编排文件。在专用空目录准备 site 子目录，向 site/index.html 写入一行 course-v1。实验包附有静态样例。在 Bash 中执行 printf 'course-v1\n' > site/index.html 即可。Dockerfile 和 compose.yaml 应与 site 同级。
+
+```dockerfile
+# file: Dockerfile
+FROM nginx:alpine
+COPY site/ /usr/share/nginx/html/
+```
+
+```yaml
+# file: compose.yaml
+name: greada-container-lab
+services:
+  catalog:
+    build: .
+    mem_limit: 128m
+    cpus: 0.50
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/ | grep -q course-"]
+      interval: 5s
+      timeout: 2s
+      retries: 5
+  reader:
+    image: nginx:alpine
+    depends_on:
+      catalog:
+        condition: service_healthy
+    volumes:
+      - ./default.conf:/etc/nginx/conf.d/default.conf:ro
+    ports:
+      - "127.0.0.1:18080:80"
+```
+
+还需把下面的 default.conf 与 compose.yaml 放在一起。若上游容器重建并换地址，此处静态解析的地址可能失效，实验中通过重启 reader 重新解析。
+
+```nginx
+# file: default.conf
+server {
+    listen 80;
+    location / {
+        proxy_pass http://catalog:80;
+    }
+}
+```
+
+```bash
+docker compose config
+docker compose up -d --build
+docker compose ps
+curl -i http://127.0.0.1:18080/
+docker compose exec reader wget -qO- http://catalog/
+```
+
+先看 catalog 的健康检查，再等待 reader 就绪。预期两条读取路径都返回 course-v1。浏览器访问主机端口 18080，端口映射把流量转入 reader 的 80，反向代理通过 Compose 网络服务名访问 catalog 的 80。reader 内的 127.0.0.1 指向 reader 自己。depends_on 的健康条件用于启动编排，运行中依赖变差时仍需超时、重试或降级。参见 [Compose 启动顺序](https://docs.docker.com/compose/how-tos/startup-order/)。
+
+### 20.3 看懂 PID 1 和资源限制
+
+```bash
+docker compose exec catalog sh -c 'cat /proc/1/status | head; cat /proc/1/cgroup'
+docker compose exec catalog sh -c 'cat /sys/fs/cgroup/memory.max; cat /sys/fs/cgroup/cpu.max'
+docker stats --no-stream
+docker compose top catalog
+```
+
+第二条针对 cgroup v2，其他布局先查看 /proc/self/mountinfo。128 MiB 对应 134217728 字节。cpu.max 若输出 50000 100000，表示每 100000 微秒调度周期有 50000 微秒 CPU 时间额度。多个线程可能提前耗尽额度，随后等待下一个周期。它没有指定进程固定在哪个核上。核对 cpu.stat 的节流计数、memory.events 和容器状态再判断变慢或退出的原因。退出码 137 只能提示出现强制终止，还需核对 OOMKilled 与宿主记录。参阅 [资源限制文档](https://docs.docker.com/engine/containers/resource_constraints/)。
+
+### 20.4 通过文件修改观察写时复制
+
+```bash
+docker info --format '{{.Driver}}'
+docker compose exec catalog sh -c 'echo course-runtime > /usr/share/nginx/html/index.html'
+curl http://127.0.0.1:18080/
+docker compose restart catalog
+docker compose exec catalog cat /usr/share/nginx/html/index.html
+docker compose up -d --force-recreate catalog
+docker compose restart reader
+```
+
+在基于 OverlayFS 的典型布局里，只读底层与容器可写上层合并成一个视图。首次改动底层文件可能触发 copy-up，删除底层文件会在上层留下遮蔽标记。只重启进程仍沿用同一容器可写层，所以能读到 course-runtime。重建后应回到镜像中的 course-v1。若目录挂了卷，访问的就是挂载内容，结论不同。不同存储后端的实现细节不能直接套用，参见 [OverlayFS 原理](https://docs.docker.com/engine/storage/drivers/overlayfs-driver/)。
+
+### 20.5 用一次错误发布串起排查和恢复
+
+把 site/index.html 内容改成 invalid，执行 docker compose build catalog。构建成功只代表复制完成。先用 docker compose run --rm --no-deps catalog grep -q course- /usr/share/nginx/html/index.html 检查新镜像，预期退出码非零，保留原运行实例。再改成 course-v2，重新构建并通过同一检查。执行 docker compose up -d --build，必要时重启 reader。对照内部请求和外部请求，验证访问结果与版本相符。
+
+若内部可读而主机不通，核实端口映射和 reader 日志。若 reader 返回 502，先验证它能否解析 catalog 并建立连接。若 catalog 反复启动，先看 docker compose logs --tail=60 catalog 与退出状态。发布环境应记录上版镜像摘要和配置版本，回退后同时复验内容和健康状态。
+
+实验完成后在该独立练习目录使用 docker compose down 停止并移除本项目的容器和默认网络。提交一张对照表，写明重启、重建、替换绑定文件、重新构建镜像各自影响了哪一层。

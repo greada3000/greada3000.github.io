@@ -6,11 +6,37 @@ sidebar: false
 
 # 更新日志
 
+## 2026 年 12 月 19 日
+
+- 扩写[软件架构](/study/architecture/)、[分布式原理](/study/distributed-core/)、[锁与事务](/study/locks-transactions/)及 [gRPC](/study/grpc/)，从预约请求的幂等处理练到断点续传。
+- 更新[高并发](/study/high-concurrency/)、[缓存一致性](/study/cache-consistency/)、[限流与熔断](/study/resilience/)、[容灾](/study/disaster-recovery/)和[七个系统设计案例](/study/system-cases/)，附[系统设计实验包](/examples/systems-labs.zip)。
+- 补充 [Bash](/study/bash/)、[Docker](/study/docker/)、[Prometheus 与 Grafana](/study/prometheus-grafana/) 及[实时通信](/study/realtime/)实训，涵盖日志报表、容器交付、指标规则和断线恢复。
+- 为 [Java 测试](/study/java-testing/)、[Python 测试](/study/python-testing/)、[Go](/study/go-guide/) 和 [C++](/study/cpp-guide/) 增加扩展机制、并发与性能对照实验，更新[推荐学习顺序](/atlas.html)。
+
+- 扩写 [Python](/study/python-guide/)、[Java 设计模式](/study/java-patterns/) 和 [MySQL](/study/mysql-engine/)，加入重复投递、23 个模式微实验和双会话锁等待演练。
+- 更新 [Netty](/study/netty/)、[Spring Security](/study/spring-security/) 和 [WebFlux](/study/webflux/)，练习协议解码、授权边界、背压与取消。
+- 扩展 [大模型部署](/study/llm-serving/)、[Agent 基础](/study/agent-foundations/) 和 [四个框架的实战](/study/agent-frameworks/)，增加显存预算、执行循环与审批恢复实验。
+- 串联 [RAG](/study/rag-guide/)、[PostgreSQL 与 pgvector](/study/postgres-vector/) 和 [Elasticsearch](/study/elasticsearch/)，补充召回对照、排序解释与索引重建，更新[推荐学习顺序](/atlas.html)。
+
+- 将 9 篇专题和 1 篇项目路线总览移入[笔记](/notes.html)，在[推荐学习顺序](/atlas.html)中作为参考资料单列。
+
+- 扩充 [Java 反射、注解与动态代理](/study/java-reflection/)，增加字节码分析、微型调用框架和 Spring AOP 自调用实验，附 [配套源码](/examples/java-reflection.zip)。
+
+- [推荐学习顺序](/atlas.html) 取代原学习星图。按九个方向查看阶段任务，沿用已有的本机阅读进度。
+- 将原「后端与 Agent 进阶」下的 11 篇资料归入对应主题，保留原有课程地址。
+- 为 24 篇教程补充入门演示、分步练习和高级实训，配套预期结果与排错说明。
+
+## 2026 年 12 月 18 日
+
+- 学习页新增 23 篇教程，将 [Flask](/study/flask-guide/) 从知识库迁入「Python 与 Web 开发」，并补充分页、版本冲突与多用户权限。
+- 新增 [Python 从入门到高级](/study/python-guide/)、[大模型部署与推理优化](/study/llm-serving/) 和 [StudyPilot 开发实战](/study/studypilot-lab/)，扩展 Java、Spring、数据库和监控课程。
+- 新增「系统设计与分布式」九篇系列，从 [架构与设计原则](/study/architecture/) 开始，最后推演 [七个系统设计案例](/study/system-cases/)。
+
 ## 2026 年 12 月 17 日
 
 - 学习页新增「自动化测试」分类，收录 [Java 自动化测试](/study/java-testing/)、[Python 自动化测试](/study/python-testing/) 和 [AI Agent 与 RAG 评测](/study/agent-evaluation/)，每篇附独立实验项目。
 
-- 知识库新增 [Python Flask 入门与实战](/notes/flask-guide.html)，从第一个路由开始，实现带页面、JSON 接口、SQLite 存储和自动化测试的学习清单。
+- 知识库新增 [Python Flask 入门与实战](/study/flask-guide/)，从第一个路由开始，实现带页面、JSON 接口、SQLite 存储和自动化测试的学习清单。
 
 - 学习页新增 [Agent 基础与原理五讲](/study/agent-foundations/)、[RAG 与知识库六讲](/study/rag-guide/) 和 [Agent 框架实战四讲](/study/agent-frameworks/)，附可在本地运行的课程问答实验。
 
@@ -54,7 +80,7 @@ sidebar: false
 - 教程覆盖计算机网络与 HTTP、操作系统与 Linux、自动化测试与 CI/CD、Nginx 与 HTTPS、可观测性与性能分析、软件设计与分布式系统、Python 与 Agent 后端、前端基础与 Vue，以及数据结构算法与面试。
 - 细化知识点的原理、执行过程、示例推导、适用边界与常见误区，补充面试追问、练习解析和项目验收方法。
 - 增加可运行的 Java、Python 与前端示例，区分已验证的独立实验和需要框架、数据库或部署环境的示例。
-- 提供 [分类总览与实战路线](/study/advanced-guide/)，关联已有教程及 TaskHub、StudyPilot 项目书；新资料统一支持分段阅读、全文搜索和完整 Markdown 下载。
+- 提供 [分类总览与实战路线](/notes/advanced-guide.html)，关联已有教程及 TaskHub、StudyPilot 项目书；新资料统一支持分段阅读、全文搜索和完整 Markdown 下载。
 
 ### 阅读与导航
 

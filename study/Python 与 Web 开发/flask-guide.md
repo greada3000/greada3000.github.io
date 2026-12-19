@@ -1,19 +1,26 @@
----
-title: Python Flask 入门与实战｜从第一个路由到学习清单
-tags: [Python, Flask, Jinja2, SQLite, REST API, pytest]
-summary: 用一个能在浏览器操作的学习清单，理解 Flask 的请求生命周期、路由与蓝图、模板渲染、JSON 接口和 SQLite 事务，再用 pytest 验证增删改查与异常处理。
-date: '2026-12-17'
-sidebar: false
-outline: 2
----
+# Python Flask 入门与实战：从第一个路由到可靠的学习清单
 
-# Python Flask 入门与实战｜从第一个路由到学习清单
+## 1. 安装环境与第一个路由
+
+### 先看懂浏览器与服务器在做什么
+
+如果还不会调用函数、读字典和处理异常，先做 [Python 第五章](/study/python-guide/5.html)。本篇第 1～3 章跑出能访问的页面，第 4～9 章实现持久化清单，第 10～12 章处理测试与发布，第 13～16 章再加入分页、并发和权限。下载包对应基础清单，高级章节在副本上练习。
+
+输入 http://127.0.0.1:5000/courses/7?page=2 时，浏览器连接本机 5000 端口，发送一个 GET 请求。/courses/7 决定找哪个处理函数，问号后面是查询参数。Flask 执行函数后把返回值转换成响应。响应至少包含状态码、描述正文的头和正文数据。浏览器页面与 JSON 客户端可以访问同一台服务器，但往往需要不同的返回格式。
+
+先准备一张对照表，跑下面的第一个路由后填写：
+
+|修改项|预期结果|该检查哪一层|
+|---|---|---|
+|关闭正在运行的服务|连接失败，收不到 HTTP 状态码|进程与监听地址|
+|把数字 7 改成 abc|整数路径无法匹配，返回 404|路由规则|
+|路径正确，页码为 0|示例主动返回 400|业务校验|
+
+能区分三个错误后再写数据库。否则很容易在服务根本没启动时反复修改 SQL。
 
 学完一节课，想记录“复习 Flask 蓝图”，第二天打开网页还能看到它，完成后打勾，再按关键词查找。这几个动作足以串起一个 Web 应用的主要环节。本文从返回一句话开始，逐步实现浏览器页面和一套可独立调用的 API。
 
 [下载完整 Flask 项目与测试](/examples/flask-guide.zip)。示例使用 Python 3.11 和 Flask 3.1.2。已有 Python 函数、字典和列表基础就可以跟做。想先看成品，可以解压后完成第 1 节的安装，直接执行 `python -m flask --app app run`，打开本机的 5000 端口。
-
-## 1. 安装环境与第一个路由
 
 ### 为什么每个项目单独安装依赖
 
@@ -259,6 +266,18 @@ sqlite3.Row 允许用列名取值。SQL 中的问号是参数占位符，实际�
 CREATE TABLE IF NOT EXISTS 适合首次建表，不会替已有表自动增加新列。项目后期要管理数据结构变化，应设计数据库迁移。SQLite 适合本地练习和低写入量应用。多人同时频繁修改数据时，要关注写锁等待、事务长度和数据备份。
 
 ## 6. 实现 REST API 与输入校验
+
+### 先用一张表设计输入契约
+
+假设数据库里有一条任务，标题为“读 SQL”，done 为 true。局部更新需要区分没有传字段、传入 false 和传入 null。若写成 `if data.get("done")`，false 和缺失都会跳过，用户取消勾选就失效。先把三个请求按下表推演一遍。
+
+|PATCH 正文|处理结果|持久化之后|
+|---|---|---|
+|`{"title":"复习 SQL"}`|保留未传字段|done 仍然为 true|
+|`{"done":false}`|接受布尔假值|done 为 false|
+|`{"done":null}`|拒绝不合法类型|原行不变|
+
+在校验层用 `"done" in data` 区分字段存在性，再检验实际类型。到 SQL 层时，缺失字段可以按应用约定映射成 None，已经通过验证的 false 则必须传成 0。检查返回 JSON 后还要发一次独立 GET，防止只改了响应对象。
 
 创建时只接收 title，更新时允许传 title、done 中的一项或两项。先验证数据形状，再执行写入。未知字段直接报错，便于前端发现拼写错误。
 
@@ -668,3 +687,171 @@ app 指向 app.py 模块，create_app 是工厂函数，--call 表示先调用�
 5. **应用拆分**。逐步引入配置类、服务层、数据库迁移与统一日志。若改用 SQLAlchemy，对照当前 SQL 理解查询、事务与连接生命周期，再迁移现有测试。
 
 完成标准是能够从浏览器添加中文任务、搜索、勾选、撤销和删除，重启后已保存数据仍可读取，并能解释一次请求在路由、视图、数据库和响应之间如何传递。
+
+## 13. 请求上下文、命令行与配置覆盖
+
+前十二章对应下载包中的基础版本。以下章节用独立实验逐项扩展，先解压一份练习副本。数据库结构实验只使用临时测试库。
+
+### 为什么 get_db 在视图中能用，导入时却失败
+
+Flask 为请求建立上下文。request 和 session 通过当前请求取得值，current_app 和 g 通过当前应用上下文取得值。它们看起来像全局变量，访问时才会解析为对应对象。g.db 的生命周期通常跨过同一请求的多个函数，不能充当全局连接池。
+
+将这段放入原 tests 目录中定义 settings 的测试模块：
+
+```python
+def test_context(settings):
+    from app import create_app
+    from flask import request, current_app
+    from db import get_db
+    app = create_app(settings)
+    with app.test_request_context("/?q=SQL"):
+        assert request.args["q"] == "SQL"
+        assert current_app.config["TESTING"]
+        first = get_db()
+        assert first is get_db()
+    with app.app_context():
+        assert get_db() is not first
+```
+
+test_request_context 提供上下文，但不会自动把请求走完整套路由和钩子。验证权限、状态码要改用 client.get。后台作业只传普通值，例如任务 ID 和发起者 ID，由工作进程自行创建应用上下文并获取连接，不能把 request 直接塞进队列。
+
+### 为运维添加只读统计命令
+
+在工厂 return app 前注册命令，补上导入。运行 `python -m flask --app app summary`。命令与浏览器使用同一工厂，先确认配置指向正确文件。
+
+```python
+import click
+from db import get_db
+
+@app.cli.command("summary")
+def summary():
+    row = get_db().execute(
+        "SELECT COUNT(*), COALESCE(SUM(done),0) FROM tasks"
+    ).fetchone()
+    click.echo(f"total={row[0]} done={row[1]}")
+```
+
+推荐顺序为默认配置、运行环境、显式测试配置、初始化扩展。若在连接创建后才覆盖 DATABASE，测试可能误写开发库。可在工厂中调用 app.config.from_prefixed_env()，再应用传入的 config。使用 app.test_cli_runner().invoke(args=["summary"]) 检查 exit_code 与 output。
+
+## 14. 游标分页、索引与一致的翻页结果
+
+当任务超过数万条时，一次返回全部数据会拖慢查询、序列化、网络和页面渲染。按 id 逆序排列，下一页只取比上一页最后一条更早的记录。下面把新端点放入 tasks.py 的蓝图定义之后，确保导入 request、abort 和 get_db。
+
+```python
+from flask import request, abort
+
+@api.get("/feed")
+def feed():
+    try:
+        size = int(request.args.get("size", "20"))
+        before = int(request.args["before"]) if "before" in request.args else None
+    except ValueError:
+        abort(400)
+    if not 1 <= size <= 100 or (before is not None and not 1 <= before < 2**63):
+        abort(400)
+    sql = "SELECT id,title,done FROM tasks"
+    args = []
+    if before is not None:
+        sql += " WHERE id < ?"
+        args.append(before)
+    sql += " ORDER BY id DESC LIMIT ?"
+    rows = get_db().execute(sql, (*args, size + 1)).fetchall()
+    items = [as_task(row) for row in rows[:size]]
+    return {"items": items, "next": items[-1]["id"] if len(rows) > size else None}
+```
+
+请求 /api/feed?size=2，假设返回 8、7 和 next=7，第二页请求 /api/feed?size=2&before=7。此时插入 9，第二页依然从 6 开始。OFFSET 2 则可能再次读到 7。多取一条只用于判断后续是否还有内容，若把它的 ID 作为游标就会跳过一条。
+
+游标不是事务快照，已经删除的行不会再出现。按更新时间排序还要加 id 作第二排序键，同时比较两个值。按完成状态过滤时可以比较建立 (done,id) 索引前后的 EXPLAIN QUERY PLAN，检查是否出现额外排序。分页不能替代授权，每次查询都要保留用户范围。
+
+## 15. 数据库迁移、丢失更新与冲突处理
+
+标签页 A 和 B 都打开版本 0。A 修改标题，B 用旧表单保存全部字段，可能把标题恢复旧值。只传变化字段可减少覆盖，但两个用户改同一个标题时仍会冲突。
+
+### 先扩展表，再切换写入逻辑
+
+对练习库执行一次 `ALTER TABLE tasks ADD COLUMN version INTEGER NOT NULL DEFAULT 0`。迁移前备份，另在空库建表语句增加同名列。记录迁移编号，再次启动时不重复执行。把列表与详情的 SELECT 和 as_task 同步增加 version，并让所有修改路径都递增版本。以下函数接收已经验证的非空标题与整数版本。
+
+```python
+def rename(db, task_id, version, title):
+    with db:
+        cursor = db.execute(
+            "UPDATE tasks SET title=?, version=version+1 WHERE id=? AND version=?",
+            (title, task_id, version))
+        if cursor.rowcount == 1:
+            return {"version": version + 1}, 200
+        exists = db.execute("SELECT 1 FROM tasks WHERE id=?", (task_id,)).fetchone()
+        return {"error": "conflict" if exists else "missing"}, 409 if exists else 404
+```
+
+版本判断与写入由同一条语句完成。若先查再改，另一个事务可以在两句之间提交。接口采用 JSON 版本字段时约定冲突返回 409。改用 HTTP If-Match 时应按条件请求语义处理过期前提，通常返回 412。客户端保留草稿，重新拉取最新记录并展示差异，避免直接以新版本号重放旧表单。
+
+### 用一次可重复的双写验证
+
+```python
+import sqlite3
+db = sqlite3.connect(":memory:")
+db.execute("CREATE TABLE tasks(id INTEGER PRIMARY KEY,title TEXT,version INTEGER)")
+db.execute("INSERT INTO tasks VALUES(1,'旧标题',0)")
+db.commit()
+assert rename(db, 1, 0, "第一份")[1] == 200
+assert rename(db, 1, 0, "第二份")[1] == 409
+assert db.execute("SELECT title FROM tasks").fetchone()[0] == "第一份"
+db.close()
+```
+
+这个实验验证陈旧写入，不能代表真实并发锁等待。再使用两个文件连接，A 持有未提交写入，B 尝试修改，记录等待上限。锁超时和版本冲突是不同问题，前者要缩短事务并处理临时失败，后者需要用户决定如何合并。
+
+## 16. 从单人清单升级到多用户服务
+
+### 在每次读写时收窄数据范围
+
+基础包用于本机单人学习。多用户版本先建立用户表，再为任务增加 owner_id。旧行需要明确归属，未知归属不能自动公开。认证成功后由服务器从已验证身份设置 g.user_id。下例假定已完成上述迁移和认证，仅展示查询边界。
+
+```python
+def owned_task(db, task_id, user_id):
+    return db.execute(
+        "SELECT id,title,done FROM tasks WHERE owner_id=? AND id=?",
+        (user_id, task_id)).fetchone()
+```
+
+同样条件必须出现在列表、详情、更新、删除、导出和统计中。不要接受前端传来的 owner_id 作为授权依据。不存在与无权访问均可返回统一的 404，测试要直接检查被访问者的数据仍然完好。
+
+### 会话与请求保护
+
+Flask 默认会话把签名后的数据保存在客户端，签名保护完整性，内容仍可能被读取。会话只放必要标识，密钥由部署环境提供。HTTPS 环境设置 Secure、HttpOnly、合适的 SameSite 策略。浏览器自动携带 Cookie 的写接口使用 CSRF 令牌校验，前端和后端同时改造，不能单独打开校验后仍沿用原来的 fetch。
+
+### 发布前做三轮演练
+
+|场景|操作|预期证据|
+|---|---|---|
+|权限隔离|甲创建、乙访问及修改、甲重读|乙看不到内容，甲的版本号未变|
+|升级失败|用备份副本跑迁移，启动旧应用读新表|确认回退期间旧字段仍可读，明确旧写入限制|
+|服务重启|写入后停止进程，用相同配置重启|数据库路径一致，记录存在，连接已释放|
+
+将请求耗时、状态码和请求 ID 写入日志，避免输出 Cookie、令牌及完整表单。慢接口先分开测 SQL、序列化和模板渲染。跨进程共享任务状态时放入持久化存储。更多回归练习见 [Python 自动化测试](/study/python-testing/)。
+
+### 高级实训：为分页接口写跨请求回归测试
+
+把第 14 章的 feed 加入练习副本，以下测试放入基础包 tests/test_tasks.py，沿用其中的 client 和 settings。先执行 python -m pytest -q，只看失败行与响应，再改实现。
+
+```python
+def test_new_item_between_pages(client):
+    for title in ("one", "two", "three"):
+        assert client.post("/api/tasks", json={"title": title}).status_code == 201
+    first = client.get("/api/feed?size=2").get_json()
+    assert [t["title"] for t in first["items"]] == ["three", "two"]
+    client.post("/api/tasks", json={"title": "four"})
+    second = client.get("/api/feed", query_string={
+        "size": 2, "before": first["next"]
+    }).get_json()
+    assert [t["title"] for t in second["items"]] == ["one"]
+    assert second["next"] is None
+    assert client.get("/api/feed?size=0").status_code == 400
+```
+
+若第二页又有 two，检查是否使用了小于等于或 OFFSET。若 one 消失，检查是否把多取的那条记录作为游标。若第一条顺序错误，先检查 ORDER BY，再检查测试库是否独立。这个实验给出了失败时如何定位的顺序。
+
+继续加入两个用户。让甲获取第一页、乙插入记录、甲再取第二页。验收要同时检查标题、归属、游标终止和数据库里的真实行数。最后让甲重启客户端并使用过期凭据访问，确认缓存和分页没有绕过授权。
+
+延伸阅读见 [Flask 应用工厂](https://flask.palletsprojects.com/en/stable/patterns/appfactories/)。

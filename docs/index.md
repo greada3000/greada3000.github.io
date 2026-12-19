@@ -12,7 +12,7 @@ hero:
       text: 开始学习
       link: /roadmap
     - theme: alt
-      text: 浏览知识库
+      text: 浏览笔记
       link: /notes
     - theme: alt
       text: 我的 GitHub
@@ -29,5 +29,5 @@ features:
   - title: 开发笔记
     details: 留下建站、Git 和日常开发中值得复用的方法，让每一次排障都有迹可循。
     link: /notes
-    linkText: 打开知识库
+    linkText: 打开笔记
 ---

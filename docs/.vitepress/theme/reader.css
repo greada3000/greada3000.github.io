@@ -16,11 +16,10 @@
   background: var(--vp-c-brand-soft); border-color: var(--vp-c-brand-1);
 }
 .learning-page .vp-doc li > a[data-progress] {
-  flex-direction: column; align-items: stretch; justify-content: space-between;
   background-image: linear-gradient(100deg,#9882ef,#52c5ac);
   background-size: var(--progress) 3px; background-position: left bottom; background-repeat: no-repeat;
 }
-a[data-progress]::after { content: '已读 ' attr(data-progress); color: var(--vp-c-text-2); font-size: 12px; margin-top: 6px; }
+a[data-progress]::after { content: '已读 ' attr(data-progress); position:absolute; right:16px; bottom:14px; color: var(--vp-c-text-2); font-size: 12px; line-height: 18px; }
 .reader-bar { position: fixed; top: 0; left: 0; height: 3px; background: linear-gradient(90deg,#a78bfa,#69cbb4); z-index: 50; pointer-events: none; }
 .reader-dock {
   display: grid; justify-items: center; gap: 7px; position: fixed; right: 15px; bottom: 24px; z-index: 15;

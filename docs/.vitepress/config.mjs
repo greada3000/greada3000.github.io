@@ -89,11 +89,11 @@ export default defineConfig({
       { text: "主页", link: "/" },
       { text: "关于", link: "/about" },
       { text: "学习", link: "/roadmap", activeMatch: "^/(roadmap|study/)" },
-      { text: "知识库", link: "/notes", activeMatch: "^/notes" },
+      { text: "笔记", link: "/notes", activeMatch: "^/notes" },
       { text: "项目", link: "/projects" },
       { text: "更多", items: [
         { text: "技术原理演示", link: "/lab" },
-        { text: "学习星图", link: "/atlas" },
+        { text: "推荐学习顺序", link: "/atlas" },
         { text: "开发工具箱", link: "/tools" },
         { text: "资源导航", link: "/resources" },
         { text: "成长时间线", link: "/timeline" },

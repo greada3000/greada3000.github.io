@@ -9,6 +9,7 @@ import NavPlanets from './NavPlanets.vue'
 import './custom.css'
 import Reader from './Reader.vue'
 import Library from './Library.vue'
+import CardPreview from './CardPreview.vue'
 import Orbit from './Orbit.vue'
 import Extras from './Extras.vue'
 import Lost from './Lost.vue'
@@ -48,15 +49,17 @@ export default {
         'home-hero-image': () => h(HomeCode),
         'home-hero-after': () => h(HomeGalaxy),
         'doc-before': () => frontmatter.value.sourceFile
-          ? [h(DocumentMeta), h(Reader, { key: page.value.relativePath })]
+          ? [h(DocumentMeta), frontmatter.value.segment && h(Reader, { key: page.value.relativePath })]
           : page.value.relativePath === 'roadmap.md' ? h(Library) : null,
         'doc-after': () => {
           const panel = Object.hasOwn(panels, page.value.relativePath) && panels[page.value.relativePath]
           return panel ? h(panel) : null
         },
-        'layout-bottom': () => [h(Extras), h(Terminal)],
+        'layout-bottom': () => [h(Extras), h(Terminal),
+          ['roadmap.md', 'notes.md'].includes(page.value.relativePath) && h(CardPreview, { key: page.value.relativePath })],
         'not-found': () => h(Lost),
-        'doc-top': () => h(LegacyReader),
+        'doc-top': () => page.value.relativePath === 'notes.md'
+          ? h('div', { id: 'notes-filter-slot' }) : h(LegacyReader),
       })
     }
   },

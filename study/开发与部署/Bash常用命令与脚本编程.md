@@ -2,7 +2,7 @@
 
 假设你刚接手一个服务，拿到三份日志。你需要回答三个问题：哪个服务报错最多？登录失败发生了几次？能否把查询过程写成一个脚本，明天换一批文件接着用？
 
-本教程用同一批小文件贯穿所有章节。前半部分练习命令和文本处理，后半部分把命令组合成一个带参数、能报告错误的工具。所有练习都可以在本地完成，无需连接服务器。
+本教程用同一批小文件贯穿所有章节。前半部分练习命令和文本处理，后半部分把命令组合成一个带参数、能报告错误的工具。所有练习都可以在本地完成，无需连接服务器。[第十二章](#十二从三行日志到每日巡检报表)提供[报表脚本](/examples/bash.zip)与坏数据回归实验。
 
 ## 一、认识 Bash 和命令行
 
@@ -681,4 +681,99 @@ awk '$2 == "ERROR" {print $4}' logs/*.log | sort | uniq -c | sort -nr
 
 ### 3. 继续学习
 
-[操作系统与 Linux](./02-操作系统与Linux.md) · [Linux 常用命令与服务巡检](/notes/linux-commands) · [GNU Bash 参考手册](https://www.gnu.org/software/bash/manual/bash.html)
+[操作系统与 Linux](/notes/os-linux.html) · [Linux 常用命令与服务巡检](/notes/linux-commands) · [GNU Bash 参考手册](https://www.gnu.org/software/bash/manual/bash.html)
+
+## 十二、从三行日志到每日巡检报表
+
+前面已经学会把命令连起来。现在把手工分析变成可定时运行的报告任务。练习使用 Bash 4+、grep、sed、awk、sort 和 mktemp。下载后在独立练习目录执行 bash demo.sh。Git Bash 可以跑离线实验，定时任务部分以 Linux 为例。
+
+[下载本课增补实验](/examples/bash.zip)。
+
+### 1. 先定输入格式，再选工具
+
+给课程服务增加一列响应时间。每条记录恰好五个空白分隔字段，依次是日期、服务、路径、状态码、耗时毫秒。此例的路径没有空格，带引号的 CSV 或嵌套 JSON 应交给相应解析器。
+
+```bash
+# file: demo.sh
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(cd -- "$(dirname -- "$0")" && pwd)
+work=$(mktemp -d)
+trap 'rm -f -- "$work/access.log" "$work/report.tsv" "$work/bad.log"; rmdir -- "$work"' EXIT
+cd "$work"
+cat > access.log <<'LOG'
+2026-12-01 api /notes/17 200 40
+2026-12-01 api /notes/22 503 160
+2026-12-01 web /home 200 25
+2026-12-01 api /notes/31 500 100
+LOG
+grep -En ' [5][0-9]{2} ' access.log
+sed -E 's@/notes/[0-9]+ @/notes/:id @g' access.log
+bash "$here/report.sh" access.log report.tsv
+cat report.tsv
+printf '%s\n' 'bad line' > bad.log
+if bash "$here/report.sh" bad.log report.tsv; then
+  echo "坏数据不应成功" >&2
+  exit 1
+fi
+grep -Fxq $'api\t3\t2\t100.00' report.tsv
+echo "已验证失败时保留上一份报告"
+```
+
+grep 的扩展正则 [0-9]{2} 匹配两个数字。左右空格限制匹配边界，-n 报告源文件行号。预期命中 2 和 4。sed 逐行读入模式空间，这里把替换分隔符改为 @，避免为 URL 中每个斜杠转义。默认写到标准输出，原文件仍保留原始路径。日志汇总前把动态编号规范化可以防止每个用户产生一条独立统计序列。
+
+### 2. 用 awk 写有数据约束的聚合
+
+```bash
+# file: report.sh
+#!/usr/bin/env bash
+set -euo pipefail
+export LC_ALL=C
+if (( $# != 2 )); then
+  echo "用法: bash report.sh 输入文件 输出文件" >&2
+  exit 2
+fi
+input=$1
+out=$2
+[[ -f "$input" && -r "$input" && ! -d "$out" ]] || exit 2
+if [[ "$input" -ef "$out" ]]; then exit 2; fi
+tmp=$(mktemp -- "${out}.tmp.XXXXXX")
+trap 'rm -f -- "$tmp"' EXIT
+awk '
+  NF!=5 || $4 !~ /^[1-5][0-9][0-9]$/ || $5 !~ /^[0-9]+$/ {
+    print "invalid record", NR > "/dev/stderr"
+    invalid=1
+    next
+  }
+  { n[$2]++; ms[$2]+=$5; if ($4>=500) errors[$2]++ }
+  END {
+    if (invalid || NR==0) exit 3
+    for (s in n) printf "%s\t%d\t%d\t%.2f\n",s,n[s],errors[s]+0,ms[s]/n[s]
+  }
+' < "$input" | sort > "$tmp"
+mv -f -- "$tmp" "$out"
+```
+
+awk 的默认字段分隔能合并多段空白，NF 给出本行字段数，NR 是已读取的总行数。单引号把 $2 留给 awk，防止 Shell 先把它展开成脚本第二个参数。数组的键是服务名，每读取一行就更新计数和耗时总和。内存主要随不同服务数增长。END 只做一次最终除法，api 的平均耗时是 (40+160+100)/3=100 ms。
+
+sort 让输出顺序稳定，LC_ALL=C 使排序与小数点表现可预测。没有 pipefail 时，即使 awk 返回 3，末尾的 sort 仍可能成功，脚本就会发布错误结果。在练习副本里去掉 pipefail 再用坏行测试，观察最后一条断言能否通过。
+
+### 3. 发布和回退的原理
+
+若直接重定向到正式文件，Shell 会在程序运行前截断它。脚本先在同一目录新建临时文件，数据校验和排序都成功后再通过同一文件系统内的重命名切换。新打开报告的读者看到的是整份版本。已经持有旧文件描述符的进程仍可读旧内容。原子可见性不等于断电后一定持久，重要数据还需考虑同步落盘和备份。
+
+演练依次输入空文件、缺字段、非整数耗时和包含空格的文件名。前面三种应返回非零并保留旧报告，带空格路径只要输入有效就应成功。观察错误流，确认错误没有混入 TSV 数据。
+
+### 4. 定时运行与自动化发布
+
+Linux 上先在练习账户准备可写目录和实际输入文件。下面是用户 crontab 示例，替换绝对路径后再使用。flock 防止上一次还在运行时重复启动。
+
+```text
+SHELL=/bin/bash
+PATH=/usr/local/bin:/usr/bin:/bin
+10 2 * * * /usr/bin/flock -n /srv/study/report.lock /bin/bash /srv/study/report.sh /srv/study/yesterday.log /srv/study/daily.tsv >> /srv/study/report.log 2>&1
+```
+
+这条配置按调度器时区每天 02:10 运行。定时任务通常没有交互终端的环境变量和当前目录，先用干净环境执行一次。把输出文件新鲜度、失败次数和输入日期加入巡检。若读取的是仍在写入的日志，先协调轮转或使用已关闭的快照，防止重复统计。
+
+发布脚本时先运行 bash -n 检查语法，再执行 demo.sh 验证行为。将新版本放入独立目录，使用一份已知输入比对差异后再切换定时入口。回退时恢复上一版入口并重放同一日期的数据。下一步用 [Docker](/study/docker/) 为脚本固定依赖环境。

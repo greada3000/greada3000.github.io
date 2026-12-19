@@ -1,4 +1,5 @@
 <script setup>
+import { resourceLink } from './movedNotes'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { withBase } from 'vitepress'
 import { all, groups, search, references } from './catalog'
@@ -109,7 +110,7 @@ const parent=n=>plot.value.nodes.find(p=>p.value===n.parent)
     </div>
   </nav>
   <section>
-    <div class="row"><h2>{{demo.name}}</h2><a class="source" :href="withBase('/study/'+demo.book+'/')">阅读相关教程 ↗</a><a v-if="references[demo.id]" :href="references[demo.id]" target="_blank" rel="noopener">参考原文 ↗</a></div>
+    <div class="row"><h2>{{demo.name}}</h2><a class="source" :href="withBase(resourceLink(demo.book))">阅读相关教程 ↗</a><a v-if="references[demo.id]" :href="references[demo.id]" target="_blank" rel="noopener">参考原文 ↗</a></div>
     <small>{{demo.tip}}</small>
     <div v-if="demo.choices.length" class="row">
       <button v-for="(label,i) in demo.choices" :key="label" :aria-pressed="choice===i" @click="scenario(i)">{{label}}</button>

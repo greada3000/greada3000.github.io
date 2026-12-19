@@ -1,4 +1,5 @@
 <script setup>
+import { movedNotes, resourceLink } from './movedNotes'
 import { onMounted, ref } from "vue";
 import { useData, withBase } from "vitepress";
 import catalog from "../generated/catalog.json";
@@ -10,6 +11,12 @@ onMounted(() => {
   const requestedName = params.get("doc");
   const doc = catalog.find((item) => item.filename === requestedName);
   if (!doc) {
+    const note = movedNotes.find(item => item.filename === requestedName)
+    if (note) {
+      const hash = location.hash || note.anchors[Number(params.get("segment")) - 1] || ""
+      location.replace(withBase(resourceLink(note.slug)) + hash)
+      return
+    }
     message.value = "未找到这份文档，请从学习资料中重新选择。";
     return;
   }

@@ -2,6 +2,8 @@
 
 ## 1. 从需求到测试分层与 Maven 工程
 
+用“成绩判定与通知”区分单元测试、HTTP 契约和真实依赖。新增的三个测试类随原 Maven 工程提供，使用 JDK 17。从工程根目录执行 mvn test，或用 mvn -Dtest=LifecycleLabTest test 单跑。先看失败原因，再决定应该改断言、测试环境还是业务代码。
+
 某次改版后，学生拿到 60 分却被判为不及格。另一位学生重复点击提交，收到了两条通知。前一个错误用两个数字就能复现，后一个需要观察多次请求产生的实际效果。选测试框架之前，先问一句：**要证明的行为发生在哪个边界？**
 
 [下载 Java 课程服务与测试项目](/examples/java-testing.zip)。核心实验使用 JDK 17、Maven 3.9 和 Spring Boot 3.5.7。解压后在 pom.xml 所在目录运行 `mvn clean verify`，首次需要下载依赖。第 1 至 6 节是同一个项目，后面的扩展实验在各自列出的环境里使用。
@@ -132,6 +134,12 @@ class GradeController {
 
 这里的 Completion 只判断传入的状态变化。两个并发请求如果都读到了未完成，仍可能重复通知。后面会说明为什么要在数据库层再做验证。
 
+### 先把需求写成可能失败的断言
+
+“成绩合格”需要明确范围、边界、非法输入和输出形式。59 与 60 能区分大于和大于等于，0 和 100 覆盖闭区间两端，−1 与 101 检查错误路径。若只用 80 分，即使把阈值从 60 改成 70 也会通过。给每个测试指定一种它能发现的错误，这比单独追求方法覆盖率更有用。
+
+Maven 的 test 阶段先编译生产类和测试类。Surefire 按规则发现候选测试，JUnit Platform 通过引擎发现测试节点，Jupiter 负责解释测试注解和扩展。一次命令成功但测试数为零时，依次检查文件位置、命名模式、引擎依赖和过滤条件。记录 surefire-reports 中每个类的执行数。
+
 ## 2. JUnit、AssertJ 与 Hamcrest：测试是怎样被发现和执行的
 
 JUnit Platform 负责发现、选择和启动测试引擎。Jupiter 提供注解、断言、参数解析和扩展机制。引擎把测试类、方法和参数化样本组织起来，再把开始、结束和失败事件交给 Maven 或 IDE。引擎缺失、类名被过滤和测试逻辑错误是三个不同问题。
@@ -203,6 +211,44 @@ public class BoundaryNgTest {
 
 将该类置于同一 study 包中。TestNG 的 assertEquals 常用参数顺序是实际值在前，JUnit 的同名方法是期望值在前。TestNG 的 dependsOnMethods 能表示显式依赖，但前序失败可能导致大量跳过。普通业务用例尽量各自建数据，已有 Spring Boot 项目可先沿用 Jupiter。
 
+### 手写 JUnit 扩展 · 谁负责准备测试环境
+
+```java
+// file: src/test/java/study/LifecycleLabTest.java
+package study;
+import java.util.*;
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.extension.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+@ExtendWith(LifecycleLabTest.Trace.class)
+class LifecycleLabTest {
+    final List<String> steps = new ArrayList<>();
+    public static class Trace implements BeforeEachCallback, AfterEachCallback {
+        public void beforeEach(ExtensionContext context) {
+            var test=(LifecycleLabTest) context.getRequiredTestInstance();
+            test.steps.add("open");
+        }
+        public void afterEach(ExtensionContext context) {
+            var test=(LifecycleLabTest) context.getRequiredTestInstance();
+            assertEquals(List.of("open","setup","test","cleanup"),test.steps);
+        }
+    }
+    @BeforeEach void prepare(){steps.add("setup");}
+    @AfterEach void cleanup(){steps.add("cleanup");}
+    @Test void atCutoff(){
+        steps.add("test");
+        assertTrue(Grade.of(60).passed());
+    }
+    @Test void belowCutoff(){
+        steps.add("test");
+        assertFalse(Grade.of(59).passed());
+    }
+}
+```
+
+默认每个测试方法取得新的测试实例，因此第二个方法看到空列表。扩展的 beforeEach 在业务准备前运行，afterEach 在用户清理之后观察完整次序。将类临时改为 PER_CLASS，列表就会跨方法保留，第二次断言暴露共享状态。若确实要共用昂贵资源，只共享不可变配置或有明确隔离策略的连接池。每个调用的计时与临时资源可以放进按扩展命名的 ExtensionContext.Store。参考 [JUnit 扩展模型](https://docs.junit.org/current/extensions/overview.html)。
+
 ## 3. Mockito：隔离依赖，也要证明没有多做一次
 
 测试替身可以分工。Fake 使用可运行的简化实现，例如内存仓库。Stub 为输入返回事先安排的结果。Mock 还可以记录发生过的方法调用，供验证。Spy 默认执行真实对象的行为，只替换选定方法。
@@ -252,6 +298,42 @@ MockitoExtension 在 Jupiter 生命周期内初始化 Mock 并管理相关校验
 
 调用次数是业务契约时才值得严格检查，例如不能二次扣款。若只是内部把一条查询拆成两条，只要对外结果与性能要求不变，绑定所有内部方法顺序会让合理重构变得困难。
 
+### Mockito 背后的记录和匹配
+
+Mock 是具有目标类型的替身。MockMaker 可以借助字节码增强或子类等机制拦截调用，具体取决于配置与类型。调用发生时框架记录方法和参数，根据已登记的桩选择响应。verify 开启的是对既有记录的匹配，不该再次触发真实发送。ArgumentCaptor 可以把当时传入的值带回测试。
+
+```java
+// file: src/test/java/study/NoticeLabTest.java
+package study;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import static org.mockito.Mockito.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+class NoticeLabTest {
+    @Test void transitions() {
+        Notice port=mock(Notice.class);
+        var service=new Completion(port);
+        service.change("A",false,false);
+        service.change("A",false,true);
+        service.change("A",true,true);
+        service.change("A",true,false);
+        var student=ArgumentCaptor.forClass(String.class);
+        verify(port,times(1)).send(student.capture());
+        assertEquals("A",student.getValue());
+        verifyNoMoreInteractions(port);
+    }
+    @Test void providerFailureIsVisible() {
+        Notice port=mock(Notice.class);
+        doThrow(new IllegalStateException("offline")).when(port).send("A");
+        assertThrows(IllegalStateException.class,
+            () -> new Completion(port).change("A",false,true));
+    }
+}
+```
+
+第一例用四种状态组合证明只有未完成转为完成会通知。第二例用 doThrow 给 void 方法制造失败。这里的业务代码只根据传入状态决定动作，连续两次传入 false、true 仍会调用两次。真正的并发去重应转到数据库事务与消息回执测试。不要把一次 Mock 调用等价为外部收件人收到一次。
+
 ## 4. MockMvc 与 REST Assured：同一个接口测两次有什么价值
 
 MockMvc 构造模拟的 Servlet 请求与响应，经过 DispatcherServlet、路由匹配、参数转换、控制器和响应转换。它不需要监听 TCP 端口。本例用 standaloneSetup 手动注册控制器，启动快，但没有还原项目的全部过滤器或配置。希望测试 MVC 切片时可用 @WebMvcTest 加载相关组件。
@@ -299,6 +381,30 @@ class WebTest {
 abc 在参数转换阶段就会失败，101 能转换成 int，却被业务规则拒绝。两次都是 400，故障发生的位置不同。REST Assured 的 given 配置请求，when 执行真实 HTTP，then 解码响应并用匹配器校验。随机端口能减少并行测试的端口抢占。
 
 如果应用使用响应式 WebFlux，可用 WebTestClient 绑定控制器、应用上下文或真实地址。例如 `WebTestClient.bindToServer().baseUrl(base).build().get().uri("/grade?score=60").exchange().expectStatus().isOk()`。使用前需引入相应的 Spring WebFlux 客户端依赖。响应式流还要验证元素、结束信号与超时，不能只取第一条就判定整个流完成。
+
+### 参数能否到达业务方法
+
+```java
+// file: src/test/java/study/BindingLabTest.java
+package study;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+class BindingLabTest {
+    @ParameterizedTest
+    @ValueSource(strings={"abc","101","-1"})
+    void rejected(String raw) throws Exception {
+        var mvc=MockMvcBuilders.standaloneSetup(new GradeController()).build();
+        mvc.perform(get("/grade").param("score",raw))
+           .andExpect(status().isBadRequest());
+    }
+}
+```
+
+abc 在字符串转 int 时失败。101 成功转换后由 Grade.of 拒绝。两个响应都是 400，却对应不同故障层次。还应测试缺失参数、重复参数以及 60 分对应的 JSON 布尔值。standaloneSetup 不会还原完整 Boot 过滤器链，涉及实际登录和跨域时要使用应用上下文或真实端口。
 
 ## 5. WireMock 与 Awaitility：模拟网络依赖和异步完成
 
@@ -351,6 +457,12 @@ class ExternalTest {
 先等待任务完成，再调用 join 传播后台异常。仅检查 isDone 会把异常结束当成正常结束。若把模拟响应改成 503，本例应该失败。下一步可以在客户端实现仅对可重试读请求的有限重试，再用 WireMock 场景让第一次返回 503、第二次返回 200，核对两次请求和总时间。
 
 固定睡眠 2 秒会让快机器白等，慢机器仍然偶发失败。轮询也需要合理上限。真实服务有可靠完成信号时优先等待 future、消息或事件，轮询适合验证最终可见的外部状态，例如收件箱里出现一条记录。
+
+### 可控故障比固定等待更可靠
+
+让 WireMock 第一次返回 503、第二次返回 200。记录两次业务请求的幂等编号，要求相同。Awaitility 在总时限内轮询“期望结果是否可见”，条件函数只做查询，不能在轮询里重新发送请求。若第一次根本没到达测试替身，先核实动态端口和路径匹配，避免把连接错误误判为业务重试。
+
+验收再加一个 400 输入错误，断言请求次数只有一次。一次成功只能证明正常路径，永久失败还应验证最大次数与终态。
 
 ## 6. jqwik 和 Datafaker：如何让框架帮你找反例
 
@@ -428,9 +540,17 @@ class UniqueTest {
 
 Spring Boot 的 @DynamicPropertySource 可以把容器 JDBC 地址、用户名和密码传给应用上下文。数据库版本、时区、排序规则与迁移脚本尽可能贴近目标环境。使用真实 HTTP 时服务端事务往往运行在另一线程，不能依赖测试方法的 @Transactional 回滚远端已提交的数据。
 
+### Testcontainers · 从容器启动到测试数据隔离
+
+先让 Docker 可用，声明与课堂相同的数据库主版本，再将容器实际分配的 JDBC 地址、用户名和密码提供给测试。端口映射在启动后才确定，不能在类加载早期把固定的 localhost:5432 写进连接池。服务端口已监听也不等于表结构迁移完毕，正式写入前先执行一条依赖目标表的查询。
+
+JUnit 扩展管理的静态容器可以在类中共享，实例容器通常随用例重新创建。共享容器减少冷启动，却要求不同用例使用独立标识或清理已提交的数据。通过随机端口发 HTTP 请求时，服务线程的事务不会自动随测试线程回滚。参阅 [Testcontainers 与 JUnit 5](https://java.testcontainers.org/test_framework_integration/junit_5/)。
+
+把单线程实验升级为两个独立连接并发写入同一业务键，分别记录成功、唯一键冲突或已存在回执。最后再开第三个连接查询持久状态，只有一条业务记录和一条待发送通知才算通过。
+
 ## 8. Playwright 与 Selenium：用浏览器验证学生看到的结果
 
-本项目只提供 /grade JSON 接口。浏览器练习可以搭配本站 [Flask 学习清单](/notes/flask-guide.html)，准备一个独立空数据库并在 5000 端口启动。扩展模块加入 com.microsoft.playwright:playwright，按其版本安装配套浏览器。用页面角色、标签或明确的测试标识定位控件，减少对 CSS 布局的依赖。
+本项目只提供 /grade JSON 接口。浏览器练习可以搭配本站 [Flask 学习清单](/study/flask-guide/)，准备一个独立空数据库并在 5000 端口启动。扩展模块加入 com.microsoft.playwright:playwright，按其版本安装配套浏览器。用页面角色、标签或明确的测试标识定位控件，减少对 CSS 布局的依赖。
 
 ```java
 import com.microsoft.playwright.*;
@@ -563,6 +683,12 @@ jobs:
 源码包的默认 Maven 构建包含 Jupiter、AssertJ、Mockito、MockMvc、REST Assured、Hamcrest、WireMock、Awaitility、jqwik、Datafaker 和 JaCoCo。TestNG、容器、浏览器、压力测试、JMH 与 Allure 是独立扩展，不会随默认构建启动。
 
 继续查阅 [JUnit 用户指南](https://junit.org/junit5/docs/5.12.2/user-guide/)、[Spring Boot 测试](https://docs.spring.io/spring-boot/3.5/reference/testing/spring-boot-applications.html)、[WireMock Jupiter](https://wiremock.org/docs/junit-jupiter/)、[Testcontainers](https://java.testcontainers.org/test_framework_integration/junit_5/)、[jqwik](https://jqwik.net/docs/current/user-guide.html)、[JaCoCo 计数方式](https://www.jacoco.org/jacoco/trunk/doc/counters.html) 与 [Gatling 注入模型](https://docs.gatling.io/concepts/injection/)。
+
+### 从覆盖率退回到缺陷检出能力
+
+先跑全部测试存档基线，再只在练习副本中把 n >= 60 改为 n > 60。LifecycleLabTest 的边界用例应立即失败。恢复后把通知条件改成只看 nowDone，重复完成场景应该失败。JaCoCo 可以告诉你执行是否经过这些分支，变异实验才能说明断言能否区分正确与错误行为。
+
+把每次失败的输入、种子、依赖版本和报告路径留在 CI 产物里。容器启动失败与业务断言失败要分别统计。修复后用相同输入复跑，最后恢复原代码并确认测试数没有减少。
 
 ## 11. 综合实验：怎样稳定复现两个线程同时提交的错误
 

@@ -2,6 +2,8 @@
 
 ## 01　Spring AI：把课程问答接入 Java 应用
 
+四套框架使用同一道“复查队列”问题。先运行不联网的模型替身，观察输入、工具回执和状态变化，再替换真实供应商。第 1、2 讲适合 Java 开发者，第 3、4 讲适合 Python 开发者。最后用相同的失败样本对照。新增的两个 Java 类放在原工程 src/main/java，两个 Python 文件放在原脚本旁边，沿用各讲的依赖。
+
 ### 1.1 四套框架解决的分别是什么问题
 
 学生问“条件变量唤醒后为什么还要检查队列？”课程材料 E1 写明，唤醒与重新取得锁之间，另一个消费者可能已经取走元素。我们希望模型给出解释并标注 E1。若没有材料，应返回资料不足。若学生要求发布讲解，必须在展示草案后等人确认。
@@ -173,6 +175,37 @@ String text = client.prompt().user(question).tools(new Notes()).call().content()
 
 接口与扩展点可查阅 [Spring AI ChatClient](https://docs.spring.io/spring-ai/reference/1.1/api/chatclient.html) 和 [工具调用](https://docs.spring.io/spring-ai/reference/1.1/api/tools.html)。
 
+### 从自动配置到一次请求的生命周期
+
+先分清容器级对象与请求级数据。Boot 根据 classpath、配置和已有 Bean 装配供应商客户端，ChatModel 负责供应商协议，ChatClient 可以统一设置系统消息、工具和拦截逻辑。每次调用重新建立 prompt 请求，把当前问题和本次授权证据装入请求。若把学生的私有材料设成共享客户端的默认文本，下一次调用也可能携带旧内容。
+
+将链路画为 控制器 → 业务服务 → 取证 → 请求增强 → 模型 → 输出校验 → 返回。Advisor 能在进入模型前补充上下文，也能在返回路径统计响应。缓存若位于权限判定前，可能直接复用他人结果。缓存键至少要反映授权范围、文档版本和提示版本，撤权后应失效。参见 [ChatClient 调用模型](https://docs.spring.io/spring-ai/reference/api/chatclient.html)。
+
+### 实验 · 伪造一条格式正确但编号错误的回答
+
+```java
+import java.util.List;
+import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.model.*;
+public class CitationLab {
+    public static void main(String[] args) {
+        ChatModel wrong = prompt -> new ChatResponse(List.of(
+            new Generation(new AssistantMessage("不需要检查。[E9]"))));
+        var client = ChatClient.create(wrong);
+        try {
+            SpringCourse.answer(client, "复查队列", "E1: 其他线程可能先取走元素");
+            throw new AssertionError("漏过无效引用");
+        } catch (IllegalStateException e) {
+            if (!"missing citation".equals(e.getMessage())) throw e;
+            System.out.println("已拦截 E9");
+        }
+    }
+}
+```
+
+按前文 Maven 运行命令将主类换成 CitationLab。把 E9 改成 E1 后断言反而失败，暴露当前 contains 校验只能识别编号。下一步让模型输出断言列表与引用数组，在业务层逐一检查编号和内容。若使用 stream().content()，单个块可能只包含 “[E”，要保留跨块状态，最终校验完成前只向 UI 展示临时草稿。用户断线时向上游传播取消并核对请求指标，不能在每个块后写一遍最终答案。
+
 ## 02　LangChain4j：从 Java 接口到多轮工具调用
 
 ### 2.1 为什么接口没有实现类也能调用
@@ -306,6 +339,36 @@ interface SessionTutor {
 练习时把调用参数改成“互斥锁”。工具应执行一次并返回 NO_MATCH。当前替身会主动报错。将它扩展成“资料不足，请提供对应讲义”的分支，保留对调用编号的核对。这样可以测试无证据场景是否明确结束。
 
 进一步阅读 [AI Services](https://docs.langchain4j.dev/tutorials/ai-services/)、[工具调用](https://docs.langchain4j.dev/tutorials/tools/) 与 [会话记忆](https://docs.langchain4j.dev/tutorials/chat-memory/)。
+
+### 代理调用如何变成两次模型请求
+
+调用 explain 时，动态代理能看到被调用方法、形参、实参和返回类型。它利用注解组织系统消息，把工具描述和参数结构交给模型。第一次模型响应中有 lookup 名称和参数 JSON，执行器查找已登记工具，完成参数转换并调用本地方法。回执通过调用编号与原请求配对。第二次模型看到自己的工具请求与对应结果，才生成普通文字。返回类型用于决定如何解释结果。可对照 [AI Services 文档](https://docs.langchain4j.dev/tutorials/ai-services/) 和 [Java 动态代理](/study/java-reflection/)。
+
+### 实验 · 两个独立会话的调用记录
+
+```java
+import dev.langchain4j.service.AiServices;
+public class IsolationLab {
+    public static void main(String[] args) {
+        for (String student : new String[]{"alice","bob"}) {
+            var model = new InterfaceTutor.ScriptedModel();
+            var notes = new InterfaceTutor.Notes();
+            var tutor = AiServices.builder(InterfaceTutor.Tutor.class)
+                .chatModel(model).tools(notes).build();
+            String answer = tutor.explain("为什么复查队列？");
+            if (model.rounds!=2 || notes.calls!=1 || !answer.contains("[E1]"))
+                throw new AssertionError(student);
+            System.out.println(student + " 2/1");
+        }
+    }
+}
+```
+
+此处特意给每次运行创建独立脚本模型，因为它用 rounds 记录剧本位置。把初始化移到循环外，第二位学生会继承上一轮的状态。生产中可复用线程安全的模型客户端，记忆却要按租户、学生和会话隔离。服务端验证归属后才传入记忆标识，模型参数不能指定当前用户。
+
+### 从本地工具扩展到 MCP
+
+本地反射调用变成远端调用时多了服务发现、能力协商、序列化和网络故障。先在客户端初始化会话，读取可用工具描述，再把白名单内的工具映射到模型可见的定义。执行时用注册表绑定的服务器地址和身份发起调用，检查传输结果和工具返回的业务错误，限制结果尺寸，转换为原调用编号的回执。只读检索可在截止时间内有限重试，发布操作先查询幂等回执。练习让工具返回 NO_MATCH，当前脚本会拒绝缺少 E1 的结果，把这个分支改成明确的资料不足，检查没有第三次无意义调用。
 
 ## 03　LangChain：用消息、工具和 Agent 组织 Python 应用
 
@@ -448,6 +511,34 @@ agent = create_agent(model=model, tools=[lookup], system_prompt="必须根据讲
 4. 统计固定链和 Agent 在同样资料查询中的模型轮次。如果每一次都必查资料，固定链通常更容易控制调用次数。
 
 进一步阅读 [LangChain Agent](https://docs.langchain.com/oss/python/langchain/agents)、[模型接口](https://docs.langchain.com/oss/python/langchain/models) 和 [单元测试](https://docs.langchain.com/oss/python/langchain/test/unit-testing)。
+
+### Runnable 的输入输出为什么能串联
+
+把各段当作有具体类型的函数。retrieve 接收问题字符串，生成含 question 和 evidence 的字典。模板按变量渲染成消息集合，模型返回 AIMessage，解析器取出文本。管道用竖线组合执行单元，invoke 处理一份输入，batch 处理多份。批量执行要限制并发，保持输入输出对应。若中间步骤要拿到完整文本才返回，末尾即使使用 stream 也不能让那个步骤提前输出。
+
+```python
+# 保存为 contract_lab.py，在配套源码目录运行
+from chain_demo import chain, retrieve
+from agent_demo import run
+from langchain_core.messages import AIMessage, ToolMessage
+
+questions = ["队列为什么要复查？", "索引怎样选？"]
+answers = chain.batch(questions, config={"max_concurrency": 2})
+assert "[E1]" in answers[0] and answers[1] == "资料不足"
+assert retrieve(questions[1])["evidence"] == ""
+messages = run()
+requests = {c["id"]: c["name"] for m in messages
+            if isinstance(m, AIMessage) for c in m.tool_calls}
+receipts = [m.tool_call_id for m in messages if isinstance(m, ToolMessage)]
+assert requests == {"c1":"lookup"} and receipts == ["c1"]
+print(answers, requests)
+```
+
+这段同时检验固定链的结果和动态工具调用的轨迹。仅比较最终文字无法发现工具根本没执行。把工具结果改成 NO_MATCH 后，脚本模型仍可能照剧本给出成功答案，所以还应像前例一样断言回执正文和最终引用一致。
+
+### 在哪里插入预算、记忆和人工确认
+
+模型调用前合并对话摘要与当前证据，并核算剩余预算。工具执行前检查授权和参数，工具返回后保存编号、耗时与状态。异常分清无匹配、不可用和权限不足。工具授权失败不应自动改用权限更大的工具。真实供应商还要区分消息流和执行状态流，UI 展示文本增量，审计记录结构化动作。按 [LangChain Agents](https://docs.langchain.com/oss/python/langchain/agents) 选择对应版本中间件。把高风险写入留到下一讲的显式确认节点。
 
 ## 04　LangGraph：用状态图实现有限修订、人工审批和恢复
 
@@ -595,3 +686,33 @@ InMemorySaver 用于单进程实验，退出 Python 后状态消失。生产部�
 最后练习：把第三章的课程检索与第四章的图连接，将 write 替换成真实模型，保留原有四个测试。对真实模型只断言可验证的内容与允许的行为，不要求每个词或模型调用顺序与替身完全一致。再分别统计引用准确率、每题模型调用次数、审批前写入数与耗时。
 
 参考 [LangGraph 图 API](https://docs.langchain.com/oss/python/langgraph/graph-api)、[中断与恢复](https://docs.langchain.com/oss/python/langgraph/interrupts) 和 [持久化机制](https://docs.langchain.com/oss/python/langgraph/persistence)。
+
+### 两条执行历史交错恢复
+
+```python
+# 保存为 resume_lab.py
+from graph_demo import build
+from langgraph.types import Command
+
+app = build()
+def config(i):
+    return {"configurable":{"thread_id":f"review-{i}"},"recursion_limit":16}
+
+for i in (1,2):
+    state = app.invoke({"question":"复查队列","always_bad":False},config=config(i))
+    assert state["__interrupt__"]
+    assert app.get_state(config(i)).next == ("review",)
+for i, choice, expected in [(2,False,"cancelled"),(1,True,"ready")]:
+    state = app.invoke(Command(resume=choice),config=config(i))
+    assert state["status"] == expected and state["tries"] == 2
+    assert not app.get_state(config(i)).next
+    print(i, state["status"])
+```
+
+两个工作流先后暂停，反过来恢复。预期先打印 2 cancelled，再打印 1 ready。保存器以线程标识定位状态，恢复时重新进入中断节点。内存保存器只覆盖当前进程，重启恢复需要持久化保存器和可序列化的状态。参见 [LangGraph 中断语义](https://docs.langchain.com/oss/python/langgraph/interrupts)。
+
+### 生产推演 · 恢复和发布之间断电
+
+假设发布接口已经提交，但图还未保存完成检查点。恢复后再次进入节点，单靠节点执行次数无法判断是否已经发布。把授权主体、草案版本、审批决定和发布键绑定，写端对发布键建唯一约束。首次写入同时保存回执，再次请求比较内容并返回原回执。若审批后正文发生改变，旧确认失效，回到审核。并行节点写入同一字段时显式指定合并规则，计数要考虑重放，日志按事件编号去重。
+
+四框架结课测试使用同一输入矩阵。证据充分时检查有效引用，无材料时不得生成肯定结论，工具异常时检查上限，审批拒绝时写入次数为零，恢复后重复投递只产生一条业务记录。前两项关注模型适配，第三项关注调度，后两项关注持久状态。继续阅读 [工程化与断点恢复](/study/agent-engineering/)。

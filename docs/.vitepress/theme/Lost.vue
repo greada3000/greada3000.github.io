@@ -5,7 +5,7 @@ import { withBase } from 'vitepress'
   <main class="lost">
     <div aria-hidden="true">✦　·　✧　　✦</div>
     <h1>404</h1>
-    <p>这颗星不在当前的星图里。</p>
+    <p>没有找到这个页面，可以回到学习资料继续阅读。</p>
     <a :href="withBase('/')">返回主页</a>
     <a :href="withBase('/roadmap.html')">学习资料</a>
   </main>

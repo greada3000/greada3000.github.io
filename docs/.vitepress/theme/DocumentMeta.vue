@@ -5,7 +5,7 @@ const { frontmatter } = useData()
 
 <template>
   <div v-if="frontmatter.sourceFile" class="document-meta">
-    <div class="document-meta-main">
+    <div v-if="frontmatter.segment" class="document-meta-main">
       <a
         v-if="frontmatter.prev?.link"
         class="document-prev"

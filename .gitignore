@@ -4,3 +4,5 @@ docs/.vitepress/dist/
 docs/.vitepress/generated/
 docs/study/
 docs/public/sources/
+
+docs/public/study/

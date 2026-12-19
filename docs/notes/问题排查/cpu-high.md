@@ -116,4 +116,4 @@ done
 
 这次修改控制了重试成本，仍有 2% 请求失败，下游超时需要单独跟进。只对允许重试的操作设置总截止时间和次数上限，加退避与随机抖动。若线上已出现大面积超时，先暂停异常批任务或回退关联变更，保留采样时间、版本和流量，再观察一个完整高峰。若 CPU 下降同时吞吐也下降，先排除请求被拒绝或积压的情况。
 
-[Linux 巡检](/notes/linux-commands) · [JVM 内存溢出](/notes/jvm-oom) · [可观测性与性能分析](/study/observability-performance/)
+[Linux 巡检](/notes/linux-commands) · [JVM 内存溢出](/notes/jvm-oom) · [可观测性与性能分析](/notes/observability-performance.html)

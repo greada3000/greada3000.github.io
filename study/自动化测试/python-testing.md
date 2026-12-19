@@ -2,9 +2,11 @@
 
 ## 1. 从一条断言开始，搭建隔离的测试项目
 
+使用原有 Flask 清单项目，从一条失败断言追踪到 fixture 生命周期和并行隔离。新增示例在配套源码的 tests 目录中。先在项目根目录运行 python -m pytest -q，再按章用 -k 缩小问题范围。扩展实验只在自己的临时目录写文件。
+
 学生在学习清单中把“复习 Flask”从已完成改回未完成，刷新后仍显示完成。这里至少有四个嫌疑点：前端没有发送 false、接口把布尔值当成字符串、更新逻辑丢弃了假值、事务没有提交。直接打开浏览器反复点击，很难判断是哪一步出错。
 
-[下载 Python 测试项目](/examples/python-testing.zip)。压缩包内附本站 [Flask 学习清单](/notes/flask-guide.html) 的应用源码、页面和样式，使用临时数据库测试，不需要先开服务器。基础实验推荐 Python 3.11，以下命令在解压目录执行。
+[下载 Python 测试项目](/examples/python-testing.zip)。压缩包内附本站 [Flask 学习清单](/study/flask-guide/) 的应用源码、页面和样式，使用临时数据库测试，不需要先开服务器。基础实验推荐 Python 3.11，以下命令在解压目录执行。
 
 文件 `requirements.txt`。固定版本用于复现实验，浏览器和性能测试另有启动命令。
 
@@ -47,6 +49,12 @@ Linux 和 macOS 对应解释器一般为 .venv/bin/python。后文简写 python�
 | 负载升高后是否持续变慢 | Locust | 多个虚拟用户按任务权重发起请求 |
 
 第一次学习建议先运行一个文件，再阅读它验证了什么。测试失败时先找第一个偏离预期的位置。失败位于 fixture 准备阶段通常标为 ERROR，测试体里的断言不成立通常标为 FAILED。跳过并不等于通过。
+
+### 收集、执行与报告是三个不同阶段
+
+执行 python -m pytest --collect-only -q。pytest 先读取配置、发现插件和 conftest.py，再导入测试模块并构造测试节点。参数化会把一个函数展开成多个节点，每个有独立 nodeid。若导入模块时直接访问数据库，即使只想列出用例也会产生副作用。把这类动作移到 fixture 的建立阶段。
+
+收集完成后每个用例分 setup、call、teardown 三个阶段。setup 失败时测试主体可能没运行，teardown 失败时业务断言可能已经通过。先从报告中确认哪一阶段出错，再决定看依赖配置、预期值还是资源清理。
 
 ## 2. unittest 与 pytest：两种组织和运行用例的方式
 
@@ -138,6 +146,30 @@ def test_length(raw):
 
 parametrize 在收集时展开独立样本，失败报告中可以看到具体 ID。assertpy 把实际对象包装成断言对象，适合连续表达多个要求。示例同时使用两种断言是为方便比较，实际代码中相同断言保留一种即可。
 
+### 从 assert 的详细差异看断言重写
+
+pytest 在被收集模块导入前改写断言语法树，使失败报告可以展示参与比较的子表达式。把整套判断塞进只返回布尔值的助手，可能只剩一个 False。尽量断言有业务含义的中间值。unittest 中常通过 self.assertEqual 等显式选择比较器，两种风格都要避免用被测实现自己产生期望值。
+
+```python
+# file: tests/test_boundary_lab.py
+import pytest
+from study_tools import normalize
+
+@pytest.mark.parametrize("raw,expected", [
+    ("  A   B ", "A B"), ("课"*100, "课"*100), (" x ", "x")
+], ids=["collapse","limit","single"])
+def test_normalize_lab(raw,expected):
+    assert normalize(raw)==expected
+    assert normalize(expected)==expected
+
+@pytest.mark.parametrize("bad,kind",[("",ValueError),("课"*101,ValueError),(None,TypeError)])
+def test_invalid_lab(bad,kind):
+    with pytest.raises(kind):
+        normalize(bad)
+```
+
+运行 python -m pytest -q tests/test_boundary_lab.py。这里 100 的限制按 Python 字符串长度计算，UTF-8 字节长度可能更多。若下游实际限制字节数，需要另写编码后长度测试。第二条断言检查重复标准化不会继续改变结果。
+
 ## 3. Fixture 与 conftest：测试数据怎样创建、共享和清理
 
 pytest 根据测试函数的参数名查找 fixture，再递归查找 fixture 自己声明的依赖。例如 client 依赖 application，后者依赖 settings，settings 又依赖内置的 tmp_path。pytest 先创建依赖，被依赖的资源通常最后清理。
@@ -180,6 +212,44 @@ def saved(client):
 默认每个测试项拥有独立数据。同一用例若同时依赖 saved 和 client，pytest 会复用这次创建的同一 client。将数据库 fixture 提升到 session 后，上一条测试插入的数据可能改变下一条的查询结果。运行并行测试时还要考虑每个 worker 有独立进程。
 
 排查依赖时使用 `python -m pytest --setup-show tests/test_api.py`。如果发现测试必须按特定顺序运行，先检查共享可变对象、未还原的环境变量和遗留记录。
+
+### 画出 fixture 依赖图，预测创建和销毁次数
+
+```python
+# file: tests/test_scope_lab.py
+import pytest
+
+@pytest.fixture
+def events():
+    return []
+
+@pytest.fixture
+def storage(tmp_path,events):
+    file=tmp_path/"result.txt"
+    events.append("open")
+    try:
+        yield file
+    finally:
+        file.unlink(missing_ok=True)
+        events.append("close")
+        assert not file.exists()
+
+@pytest.fixture
+def populated(storage,events):
+    storage.write_text("ready",encoding="utf8")
+    events.append("seed")
+    return storage
+
+@pytest.mark.parametrize("case",[1,2])
+def test_isolation_lab(case,storage,populated,events):
+    assert storage is populated
+    assert populated.read_text(encoding="utf8")=="ready"
+    assert events==["open","seed"]
+```
+
+用 python -m pytest --setup-show tests/test_scope_lab.py 观察。测试函数直接依赖 storage，又通过 populated 间接依赖一次。在同一次函数作用域请求里可复用同一对象，所以 open 只出现一次。两个参数分别拿到新的临时路径和列表。清理顺序按已建立依赖反向展开。
+
+把 storage 改成 session 作用域而保留函数级 tmp_path 会出现作用域冲突。共享测试目录应由 tmp_path_factory 创建，再为每个用例划分子目录。获取多个资源时，每成功获取一个就为它安排清理，避免第二个资源失败导致前一个泄露。参照 [fixture 生命周期](https://docs.pytest.org/en/stable/how-to/fixtures.html)。
 
 ## 4. Flask Test Client 与真实数据：用回归测试定位 false 丢失
 
@@ -292,6 +362,29 @@ return_value 给每次调用固定结果，side_effect 可设置异常、函数�
 
 第三个测试中第二次调用由测试代码主动发起，只验证两次独立尝试的结果，不能声称 finish 已经具备自动重试能力。若要验证重试，应该只调用业务入口一次，再检查内部发生了两次调用。对可能已经送达的通知，还要用稳定编号去重。
 
+### 为什么要替换查找位置
+
+study_tools.finish 执行时在自身模块名字空间查找 send_notice。即便测试文件也导入了同名函数，改动测试模块里的名字不会改变 finish 的全局查找。autospec 用原对象建立签名约束，能发现替身被错误调用。
+
+```python
+# file: tests/test_notice_lab.py
+from unittest.mock import patch
+import pytest
+import study_tools as api
+
+def test_retry_lab():
+    with patch.object(api,"send_notice",autospec=True,
+                      side_effect=[TimeoutError("slow"),None]) as send:
+        with pytest.raises(TimeoutError):
+            api.finish("A","T1",False)
+        assert api.finish("A","T1",False)
+        assert not api.finish("A","T1",True)
+        assert send.call_count==2
+        send.assert_called_with("A","T1")
+```
+
+第一次超时由测试捕获，第二次调用由测试主动发起，第三次已完成所以不发送。这个测试不证明超时之前通知一定没送达。若业务要求一次效果，必须把相同请求编号传递到具备去重能力的接收端。
+
 ## 6. Requests、HTTPX、responses 和 RESPX：控制外部 HTTP 行为
 
 Requests 使用同步调用，适合顺序执行的脚本和传统服务。HTTPX 同时提供 Client 与 AsyncClient。复用客户端可以复用连接池，异步上下文管理器在退出时关闭相关资源。两者是发起请求的库，测试发现、运行和结果报告由 pytest 等框架完成。
@@ -399,6 +492,36 @@ async def test_sibling_cancelled():
 
 若事件循环中使用 time.sleep，会阻塞同一线程上的其他协程，测试中的超时回调也可能不能及时调度。模拟异步等待可使用 asyncio.sleep 或 Event。接口依赖是异步函数时可用 AsyncMock，再用 assert_awaited_once_with 确认确实发生了等待。
 
+### 异步并发测试要控制交错位置
+
+```python
+# file: tests/test_gate_lab.py
+import asyncio
+import pytest
+from study_tools import fetch_all
+
+@pytest.mark.asyncio
+async def test_gate_lab():
+    reached=asyncio.Event()
+    release=asyncio.Event()
+    started=[]
+    async def fetch(i):
+        started.append(i)
+        if len(started)==2: reached.set()
+        await release.wait()
+        return i
+    job=asyncio.create_task(fetch_all([1,2,3],fetch,limit=2))
+    try:
+        await asyncio.wait_for(reached.wait(),2)
+        assert len(started)==2
+    finally:
+        release.set()
+        result=await asyncio.wait_for(job,2)
+    assert list(result)==[1,2,3]
+```
+
+让前两个任务卡在事件上，第三个必须等许可。这里两秒只负责避免挂死，判断条件来自已到达的任务数。单纯 sleep 20 ms 再看列表会把机器速度误当成并发保证。补充失败路径时要验证异常传播后仍能释放资源并收拢子任务。
+
 ## 8. Hypothesis 与 Faker：怎样发现没想到的输入
 
 Hypothesis 根据策略生成样本，遇到失败时尝试缩减反例并保存可重放的信息。适合验证规范化、排序、序列化与边界处理。Faker 从数据提供器生成接近业务形态的姓名、地址或课程描述，适合构造演示和测试记录。前者关注能否推翻性质，后者关注数据形状。
@@ -410,7 +533,7 @@ from hypothesis import given, strategies as st
 from faker import Faker
 from study_tools import normalize
 
-words = st.lists(st.text(alphabet="abc学习123", min_size=1, max_size=8),
+words = st.lists(st.lists(st.sampled_from("abc学习123"), min_size=1, max_size=8).map("".join),
                  min_size=1, max_size=7)
 
 @given(words)
@@ -426,6 +549,8 @@ def test_realistic_title():
     title = f"{fake.name()} 的学习清单"
     assert normalize(title).endswith("的学习清单")
 ```
+
+先用 sampled_from 选择一个允许的字符，再把 1 到 8 个字符合成单词，最后生成单词列表。若 Hypothesis 报输入生成过慢，先用输出中的 --hypothesis-seed 单独重跑，观察是生成阶段还是被测逻辑耗时。这个实验只需要固定的八个字符，可以直接枚举字符集，不必关闭健康检查。
 
 列表最多 7 个单词，每个不超过 8 个字符，规范化之后总长度最多 62，避免把预期的超长拒绝误报成幂等性失败。幂等性要求再次规范化不会继续改变结果。若函数总返回固定值，也满足幂等性，因此还要核对输出是否保留所有原单词。
 
@@ -607,3 +732,32 @@ jobs:
 给清单增加批量完成接口。用 pytest 参数化覆盖空集合、重复编号和不存在的任务。用事务测试证明中间失败不会只修改一部分记录。用 Hypothesis 对不同输入顺序验证结果集合一致。最后让 Playwright 勾选两项，刷新并核对两项都在。把观察到的第一个失败固化成长期回归测试。
 
 可继续阅读 [pytest fixture](https://docs.pytest.org/en/stable/how-to/fixtures.html)、[unittest.mock](https://docs.python.org/3/library/unittest.mock.html)、[Flask 测试](https://flask.palletsprojects.com/en/stable/testing/)、[HTTPX 传输](https://www.python-httpx.org/advanced/transports/)、[Hypothesis](https://hypothesis.readthedocs.io/en/latest/quickstart.html)、[Playwright](https://playwright.dev/python/docs/intro)、[Selenium 等待](https://www.selenium.dev/documentation/webdriver/waits/)、[Locust](https://docs.locust.io/en/stable/writing-a-locustfile.html) 和 [Allure Pytest](https://allurereport.org/docs/pytest/)。
+
+### 写一个最小插件，再验证多进程行为
+
+```python
+# file: lab_plugin.py
+import pytest
+
+def pytest_addoption(parser):
+    parser.addoption("--lab-region",default="local")
+
+@pytest.fixture
+def lab_region(request):
+    return request.config.getoption("--lab-region")
+
+def pytest_report_header(config):
+    return "lab region = "+config.getoption("--lab-region")
+```
+
+```python
+# file: region_case.py
+def test_region(lab_region):
+    assert lab_region=="staging"
+```
+
+在根目录运行 python -m pytest -p lab_plugin --lab-region=staging region_case.py。启动时注册选项，创建 fixture 时读取解析后的值，报告钩子展示当前环境。去掉参数后会得到 local 与 staging 的差异。文件特意叫 region_case.py，默认收集时不会误把这个需要插件的演示放进普通套件。详见 [pytest 插件机制](https://docs.pytest.org/en/stable/how-to/writing_plugins.html)。
+
+可选安装 pytest-xdist，运行 python -m pytest -n 2 tests/test_scope_lab.py。每个 worker 是不同进程，模块全局变量与 session fixture 只在对应进程内共享。用 worker_id 区分数据库 schema、输出路径与队列主题。不要依赖某个用例先运行，也不要从无序集合产生不稳定的参数列表。参考 [并行隔离说明](https://pytest-xdist.readthedocs.io/en/stable/how-to.html)。
+
+验收要求单独运行、整套运行和并行运行都能解释结果。故意制造一次断言失败和一次清理失败，分别保存失败阶段、nodeid 与复现命令。只有顺序改变就出错时先排查共享状态。

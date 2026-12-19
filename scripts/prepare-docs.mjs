@@ -1,3 +1,4 @@
+import { movedNotes, resourceLink } from '../docs/.vitepress/theme/movedNotes.js'
 import {
   readdir,
   readFile,
@@ -45,19 +46,35 @@ const aliases = new Map([
   ["Go语言从入门到高级详细学习教程","go-guide"],
   ["Rust从入门到实战详细教程","rust-guide"],
   ["C++从入门到高级详细教程","cpp-guide"],
-  ["后端与Agent进阶学习路线","advanced-guide"],
-  ["01-计算机网络与HTTP","networking-http"],
-  ["02-操作系统与Linux","os-linux"],
   ["Bash常用命令与脚本编程","bash"],
-  ["03-自动化测试与CICD","testing-cicd"],
-  ["04-Nginx与HTTPS","nginx-https"],
-  ["05-可观测性与性能分析","observability-performance"],
-  ["06-软件设计与分布式系统基础","system-design-distributed"],
-  ["07-Python与Agent后端","python-agent"],
-  ["08-前端基础与Vue","frontend-vue"],
-  ["09-数据结构算法与面试贯通","algorithms-interview"],
 ]);
-const order = new Map([...aliases.keys()].map((name, i) => [name, i]));
+const courses = [
+  "python-guide",
+  "flask-guide",
+  "llm-serving",
+  "studypilot-lab",
+  "postgres-vector",
+  "mysql-engine",
+  "elasticsearch",
+  "java-patterns",
+  "java-reflection",
+  "netty",
+  "java-diagnostics",
+  "spring-security",
+  "webflux",
+  "realtime",
+  "prometheus-grafana",
+  "architecture",
+  "distributed-core",
+  "locks-transactions",
+  "high-concurrency",
+  "cache-consistency",
+  "resilience",
+  "grpc",
+  "disaster-recovery",
+  "system-cases",
+];
+const order = new Map([...aliases.keys(), ...courses].map((name, i) => [name, i]));
 const studyRoot = path.join(root, "study");
 const entries = listContent(studyRoot).map(({ filename, sourcePath, category }) => {
   const name = filename.slice(0, -3);
@@ -89,6 +106,26 @@ for (const filename of await readdir(sourceDownloads)) {
     await rm(path.join(sourceDownloads, filename));
 }
 
+// Keep old bookmarks and downloads usable without adding notes to the course catalog.
+const notesRoot = path.join(root, "docs/notes");
+const notes = listContent(notesRoot);
+for (const { slug, filename, anchors } of movedNotes) {
+  const note = notes.find(n => n.filename === slug + ".md");
+  if (!note || usedSlugs.has(slug) || fileRoutes.has(filename))
+    throw new Error("迁移文档缺失或地址冲突：" + slug);
+  await copyFile(path.join(notesRoot, note.sourcePath), path.join(sourceDownloads, filename));
+  const dir = path.join(root, "docs/public/study", slug);
+  await mkdir(dir, { recursive: true });
+  const url = "../.." + resourceLink(slug);
+  for (const [i, hash] of anchors.entries()) {
+    const file = i ? (i + 1) + ".html" : "index.html";
+    const html = `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>文档已迁移</title>
+<script>location.replace("${url}" + (location.hash || "${hash}"))</script>
+<a href="${url}${hash}">前往笔记</a></html>`;
+    await writeFile(path.join(dir, file), html);
+  }
+}
+
 for (const [name, slug, category, sourcePath] of entries) {
   const filename = name + ".md";
   const source = (
@@ -106,8 +143,10 @@ for (const [name, slug, category, sourcePath] of entries) {
   let sectionTitle = "开篇";
   let label = sectionTitle;
   let hasContent = false;
-  const splitByChapter = category === "自动化测试" ||
-    ["agent-foundations", "rag-guide", "agent-frameworks"].includes(slug);
+  // Keep segment URLs and saved reading positions stable when a course moves.
+  const splitByChapter = courses.includes(slug) ||
+    ["java-testing", "python-testing", "agent-evaluation",
+     "agent-foundations", "rag-guide", "agent-frameworks"].includes(slug);
   for (const [index, token] of tokens.entries()) {
     const heading = token.type === "heading_open";
     const chapter = heading && /^h[12]$/.test(token.tag);

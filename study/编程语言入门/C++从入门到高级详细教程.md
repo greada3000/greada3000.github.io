@@ -6,6 +6,8 @@
 
 ## 01　搭建环境与第一个可执行程序
 
+以 C++20 成绩统计工具为主线。先用值对象做正确的单线程版本，再处理资源所有权、异常与并发发布。第 8、9、14、15、16 章增加了可独立编译的对照程序，随 examples 目录下载。示例用支持 C++20 的编译器，命令示例为 g++ -std=c++20 -O2 -pthread examples/ownership_lab.cpp -o lab，其他示例替换文件名即可。
+
 ### 1.1 先确定学习目标
 
 | 阶段 | 需要回答的问题 | 验收任务 |
@@ -1129,6 +1131,41 @@ int main() {
 
 [RAII 参考](https://en.cppreference.com/w/cpp/language/raii.html) · [C++ 核心指南](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines)
 
+### 8.5 自定义删除器与提前返回
+
+底层 C 库可能要求资源必须通过专用函数归还。用 unique_ptr 表达唯一拥有者，用删除器决定归还动作。下面用计数器模拟外部句柄，故意在得到资源之后抛异常，检查栈展开路径。
+
+```cpp
+// file: examples/ownership_lab.cpp
+#include <cassert>
+#include <memory>
+#include <stdexcept>
+struct Handle { int id; };
+struct Release {
+    int* closed;
+    void operator()(Handle* p) const noexcept {
+        ++*closed;
+        delete p;
+    }
+};
+void read_one(int& closed, bool fail) {
+    std::unique_ptr<Handle,Release> owner(new Handle{7},Release{&closed});
+    if (fail) throw std::runtime_error("invalid input");
+    assert(owner->id==7);
+}
+int main() {
+    int closed=0;
+    read_one(closed,false);
+    try { read_one(closed,true); }
+    catch(const std::runtime_error&) {}
+    assert(closed==2);
+}
+```
+
+两次调用分别通过正常退出和异常退出销毁局部对象，各调用一次删除器。closed 位于调用者栈上，必须比所有使用其地址的删除器活得更久。若把 owner 返回给更外层调用者而计数器属于局部对象，就会悬空。真实文件用 fclose、系统句柄用对应的关闭函数，不可混用 delete。
+
+写文件还有一个例外场景。关闭操作本身可能报告写入错误。析构函数负责兜底释放，调用者需要明确的成功回执时，应设计可检查结果的显式提交操作，避免在析构期间抛出第二个异常。
+
 ## 09　复制、移动、值类别与完美转发
 
 ### 9.1 看表达式会匹配哪个重载
@@ -1251,6 +1288,35 @@ vector 扩容时需要把已有对象放到新存储区。如果移动可能抛�
 写成 `return std::move(s);` 会使表达式不再是局部变量名，失去 NRVO 的机会。返回同类型纯右值时，例如返回类型为 std::string 且写 `return std::string("ok");`，从 C++17 起直接构造结果对象。
 
 思考：若返回的是对象的数据成员，移动后原对象还要继续使用吗？普通 getter 通常提供只读借用或返回副本。明确转移内容的接口才适合移动成员，并需要说明调用后的对象状态。
+
+### 9.6 分别测量移动、复制和容量变化
+
+```cpp
+// file: examples/relocate_lab.cpp
+#include <vector>
+#include <iostream>
+#include <utility>
+template<bool Safe> struct Row {
+    static inline int copies=0, moves=0;
+    int score;
+    explicit Row(int s):score(s){}
+    Row(const Row& r):score(r.score){++copies;}
+    Row(Row&& r) noexcept(Safe):score(std::exchange(r.score,0)){++moves;}
+};
+template<bool Safe> void run() {
+    using T=Row<Safe>;
+    std::vector<T> v;
+    v.emplace_back(85);
+    auto old=v.capacity();
+    v.reserve(old+1);
+    std::cout<<Safe<<" "<<T::copies<<" "<<T::moves<<" "<<v[0].score<<"\n";
+}
+int main(){run<true>();run<false>();}
+```
+
+reserve 的参数故意超过旧容量，让已有元素搬到新存储。构造新元素与搬移已有元素是两件事。安全移动版通常能直接移动，可能抛异常且存在可用复制构造时，常见标准库会复制以保留回滚机会。检查打印的计数，区分实现选择和标准保证。两种路径都必须保留成绩 85。
+
+std::move 本身只是改变表达式的值类别，实际修改源对象的是这里的移动构造。给 const 对象用 move 常会匹配复制构造，因为普通 T&& 无法绑定 const T。移动后原 vector 中旧元素地址也不能再当成有效引用。
 
 ## 10　继承、动态多态、模板与 Concepts
 
@@ -1970,6 +2036,35 @@ int main() {
 
 [std::jthread](https://en.cppreference.com/w/cpp/thread/jthread.html) · [条件变量](https://en.cppreference.com/w/cpp/thread/condition_variable.html)
 
+### 14.6 内存模型实验 · 发布一份不可变结果
+
+```cpp
+// file: examples/publish_lab.cpp
+#include <atomic>
+#include <cassert>
+#include <thread>
+#include <vector>
+int main() {
+    std::vector<int> scores;
+    std::atomic<bool> ready{false};
+    std::jthread producer([&]{
+        scores={80,90,100};
+        ready.store(true,std::memory_order_release);
+        ready.notify_one();
+    });
+    ready.wait(false,std::memory_order_acquire);
+    assert(scores.size()==3 && scores[1]==90);
+}
+```
+
+生产者先完成普通写入，再用 release 发布 true。消费者从该发布读到 true 时通过 acquire 建立同步。写入 scores 先于读取发生，即使 vector 自身没有原子接口，这个一次性发布也是安全的。notify_one 负责唤醒，内存可见性依赖正确的原子操作和顺序关系。若通知早于消费者进入 wait，当前值已经为 true，等待会检查值并返回。
+
+不能简单把内存序改成 relaxed 后凭多次运行通过就认定安全。它只能保证标志本身的原子访问，缺少保护普通向量读写的同步。发布后继续修改同一个 vector 也会破坏推理。反复发布多个批次时，可用互斥锁保护队列或发布带所有权的不可变快照，避免布尔值反复切换导致错过状态。
+
+### 14.7 把争用与伪共享分开
+
+多个线程修改同一计数器是共享写入争用。不同计数器恰好落在同一缓存行时，也可能因缓存一致性协议反复取得写权限，出现伪共享。先试线程局部累加后归并，再比较挨在一起和按硬件干扰大小分隔的计数器。记录线程数、工作量和内存开销，不要凭一次耗时推断缓存行大小。
+
 ## 15　进阶泛型：编译期计算、转发与内存布局
 
 ### 15.1 把确定不变的规则交给编译器检查
@@ -2096,6 +2191,31 @@ sizeof 包含填充，alignof 给出类型的对齐要求，offsetof 给出成�
 2. 去掉两次 forward，只把有名字的 args 传给 invoke，会影响哪些断言？后两个调用都会选择左值可绑定的重载。
 3. 为什么不能承诺 B 一定占用 16 字节？对齐和类型大小受平台及编译选项影响，外部接口还需要考虑二进制兼容性。
 
+### 15.6 从一次编译期表生成理解模板元编程
+
+```cpp
+// file: examples/lookup_lab.cpp
+#include <array>
+#include <concepts>
+#include <cstddef>
+#include <utility>
+template<int Pass> requires (Pass>=0 && Pass<=100)
+struct Rule {
+    constexpr bool operator()(int n) const {return n>=Pass;}
+};
+template<class F, std::size_t... I>
+consteval auto build(F f, std::index_sequence<I...>) {
+    return std::array<bool,sizeof...(I)>{f(static_cast<int>(I))...};
+}
+constexpr auto passed=build(Rule<60>{},std::make_index_sequence<101>{});
+static_assert(!passed[59] && passed[60] && passed[100]);
+int main(){ return passed.at(85) ? 0 : 1; }
+```
+
+Pass 是编译期整数模板参数。requires 在实例化前筛选合法阈值。index_sequence 将 0 到 100 装入类型，包展开依次生成 101 个调用表达式。consteval 要求这里的调用在编译期完成，static_assert 把边界错误提前到编译阶段。把 Rule<60> 改成 Rule<101> 观察约束失败，改成 Rule<61> 观察边界断言失败，两个诊断对应不同契约。
+
+若阈值每学期都要在线修改，编译期固化并不合适。简单比较也可能比查表更快。模板方案真正的收益是提前验证固定规则，代价是实例化时间与二进制体积。
+
 ## 16　性能实验、未定义行为与后续路线
 
 ### 16.1 先计算复杂度，再测量
@@ -2196,3 +2316,31 @@ clang++ -std=c++20 -g -O1 -fno-omit-frame-pointer -fsanitize=address,undefined -
 - 写一份简短说明，列出输入格式、构建命令、三条失败示例和优化前后数据。让另一位读者能据此复现实验。
 
 [标准库速查](https://en.cppreference.com/w/cpp.html) · [AddressSanitizer](https://clang.llvm.org/docs/AddressSanitizer.html) · [ThreadSanitizer](https://clang.llvm.org/docs/ThreadSanitizer.html)
+
+### 16.6 给成绩汇总加一个可信的性能基线
+
+```cpp
+// file: examples/timing_lab.cpp
+#include <chrono>
+#include <cstdint>
+#include <iostream>
+#include <numeric>
+#include <vector>
+#include <cassert>
+int main() {
+    using Clock=std::chrono::steady_clock;
+    std::vector<int> data(1000000);
+    for(std::size_t i=0;i<data.size();++i) data[i]=int(i%101);
+    auto begin=Clock::now();
+    auto sum=std::accumulate(data.begin(),data.end(),std::int64_t{0});
+    auto end=Clock::now();
+    auto groups=data.size()/101, rest=data.size()%101;
+    auto expected=groups*5050+(rest?rest*(rest-1)/2:0);
+    assert(sum==static_cast<std::int64_t>(expected));
+    std::cout<<sum<<" "<<std::chrono::duration<double,std::micro>(end-begin).count()<<" us\n";
+}
+```
+
+每个完整周期 0 到 100 的和为 5050。剩余 r 项是 0 到 r−1。用数学结果独立核对输出，防止优化后漏加元素。accumulate 的初值选择 64 位以避免按 int 累加造成范围不足。将数据准备和输出放在计时区间之外，用单调时钟记录，重复运行并保存中位数。该实验是基线，严谨微基准还需控制优化、频率波动与缓存预热。
+
+最后给 scoreboard 做一次资源审计。输入解析失败时文件应关闭，扩容后不继续使用旧视图，线程退出前所有引用的对象仍然存活，串行与并行结果一致。支持相应工具链时分别建 AddressSanitizer 与 ThreadSanitizer 测试版本，诊断构建的耗时不和发布版本直接比较。

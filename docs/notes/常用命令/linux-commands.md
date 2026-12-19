@@ -329,7 +329,7 @@ curl -sS --max-time 5 -o /dev/null \
 
 先看服务状态和最近一次退出原因。若进程存在但没有监听预期端口，检查启动阶段日志与配置文件。若本机监听正常，再核对代理的上游端口和健康检查路径。每一步保留时间和输出，避免用重启掩盖现场。
 
-[Bash 常用命令与脚本编程](/study/bash/) · [CPU 排查](/notes/cpu-high) · [操作系统与 Linux 教程](/study/os-linux/)
+[Bash 常用命令与脚本编程](/study/bash/) · [CPU 排查](/notes/cpu-high) · [操作系统与 Linux 教程](/notes/os-linux.html)
 
 ## 高级内容目录
 

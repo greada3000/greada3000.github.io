@@ -7,6 +7,8 @@
 
 ## 一、学习路线：先知道最终要做什么
 
+进阶读者可以直接进入[第 40 章并发与基准实验](#四十进阶实验从一批课程记录追到运行时)，或[下载批处理源码](/examples/go-guide.zip)。
+
 ### 1.1 Go 可以解决什么问题
 
 Go 常用于 HTTP 服务、微服务、命令行工具、云原生基础设施和网络程序。标准库包含 HTTP、JSON、测试、加密、时间、文件和并发相关能力，适合先理解语言与标准库，再选择第三方框架。
@@ -2297,6 +2299,8 @@ func main() {
 
 ## 二十七、运行时：G、M、P、栈与垃圾回收
 
+建议读完本章后到第四十章运行批处理实验，比较串行、并发和逃逸基准。
+
 ### 27.1 GMP 是理解调度的模型
 
 - G：goroutine，包含任务执行所需状态。
@@ -3016,3 +3020,156 @@ LIMIT $3;
 | 20 | [发布说明](https://go.dev/doc/devel/release) | 升级前核对行为变化 |
 
 建议下一步：先完整运行本地 TaskAPI 和测试，再任选一个失败路径主动制造故障。能够解释“为什么失败、如何观察、由谁恢复”，比单纯增加更多接口更有价值。
+
+## 四十、进阶实验：从一批课程记录追到运行时
+
+把第 27～29 章的调度器、逃逸分析和性能工具放到同一个课程批处理任务里。使用 Go 1.22 及以上版本和标准库。在新目录保存下列两个文件，运行 go mod init example.org/coursebench。若解压配套包后已有 go.mod，直接运行 go test ./...。
+
+[下载本课增补实验](/examples/go-guide.zip)。
+
+### 40.1 一段任务怎样进入调度器
+
+先写一个有界处理器。发送者用 channel 投递一门课的分钟数，工作者计算积分。发送者负责关闭输入，调用方等待工作者退出后再汇总。每个工作者只写自己的一格，避免所有人争用同一计数器。
+
+```go
+// file: batch.go
+package coursebench
+
+import (
+    "context"
+    "sync"
+)
+
+func Points(ctx context.Context, minutes []int, workers int) (int, error) {
+    if workers < 1 { panic("workers must be positive") }
+    jobs := make(chan int, workers)
+    sums := make([]int, workers)
+    var wg sync.WaitGroup
+    for w := 0; w < workers; w++ {
+        wg.Add(1)
+        go func(id int) {
+            defer wg.Done()
+            subtotal := 0
+            defer func(){ sums[id] = subtotal }()
+            for {
+                select {
+                case <-ctx.Done(): return
+                case n, ok := <-jobs:
+                    if !ok { return }
+                    if n > 60 { n = 60 }
+                    if n > 0 { subtotal += n }
+                }
+            }
+        }(w)
+    }
+send:
+    for _, n := range minutes {
+        select {
+        case <-ctx.Done(): break send
+        case jobs <- n:
+        }
+    }
+    close(jobs)
+    wg.Wait()
+    if err := ctx.Err(); err != nil { return 0, err }
+    total := 0
+    for _, n := range sums { total += n }
+    return total, nil
+}
+```
+
+假定每条记录已按人和日期合并，负值不计，单条最多 60。用 [25,80,-1,5] 手算 90。若上游一天有多条原始记录，需要先按日分组，否则上限会被重复使用。
+
+go 语句产生可调度的 G。持有 P 的 M 可以执行 Go 代码。可运行的 G 会在调度队列中等待，空闲的执行资源可从其他队列窃取任务。当 jobs 缓冲已满又没有接收者时，发送者可以挂起，运行时调度其他 G。网络等待还可能借助运行时的网络轮询器，阻塞系统调用则可能导致 P 被交给另一条线程。运行时策略依版本变化，不要把某个 G 固定对应某个线程写入业务逻辑。
+
+### 40.2 为什么这个实现可以汇总
+
+每个 w 作为参数传入，工作者使用局部 subtotal，退出时写入不同下标。defer 逆序执行，写 sums 在 Done 之前。Wait 返回后调用者才读这些结果。若把写入 defer 注册到 Done 之前，退出时 Done 可能先执行，等待者就可能过早读取。把耗时的内层工作放在循环里时也要主动检查取消，select 在多个分支同时就绪时没有取消优先的保证。
+
+```go
+// file: batch_test.go
+package coursebench
+
+import (
+    "context"
+    "errors"
+    "testing"
+)
+
+func TestPoints(t *testing.T) {
+    for _, w := range []int{1, 2, 8} {
+        got, err := Points(context.Background(), []int{25,80,-1,5}, w)
+        if err!=nil || got!=90 { t.Fatalf("workers=%d got=%d err=%v",w,got,err) }
+    }
+    ctx, cancel := context.WithCancel(context.Background())
+    cancel()
+    if _,err:=Points(ctx,[]int{7},2); !errors.Is(err,context.Canceled) {
+        t.Fatal("expected cancellation")
+    }
+}
+
+var output int
+func BenchmarkPoints(b *testing.B) {
+    values:=make([]int,4096)
+    for i:=range values { values[i]=i%80 }
+    b.Run("serial",func(b *testing.B){
+        for n:=0;n<b.N;n++{
+            sum:=0
+            for _,v:=range values { if v>60{v=60};if v>0{sum+=v} }
+            output=sum
+        }
+    })
+    b.Run("workers",func(b *testing.B){
+        for n:=0;n<b.N;n++{
+            output,_=Points(context.Background(), values, 4)
+        }
+    })
+}
+
+var escaped *int
+func localValue(n int) int { x:=n+1; return x }
+func pointerValue(n int) *int { x:=n+1; return &x }
+func BenchmarkEscape(b *testing.B) {
+    b.Run("value",func(b *testing.B){
+        for i:=0;i<b.N;i++ { output=localValue(i) }
+    })
+    b.Run("retained",func(b *testing.B){
+        for i:=0;i<b.N;i++ { escaped=pointerValue(i) }
+    })
+}
+```
+
+```bash
+go test -count=20 ./...
+go test -run '^$' -bench . -benchmem -count=3 '-cpu=1,4'
+go test -gcflags='-m=2' .
+```
+
+测试先验证 1、2、8 个工作者给出相同结果，再验证已取消上下文。使用支持竞态检测的本地工具链时加跑 go test -race ./...。一次通过只覆盖实际执行过的交错。基准中的串行版本避免 channel 传输，简单整数运算的开销可能远小于调度与同步开销。若四工作者更慢，先把每次投递改成一批记录，减少交接次数，再测试。
+
+### 40.3 从逃逸到 GC 压力
+
+局部变量 x 是否放在堆上取决于引用能否越过编译器认定的安全生命周期。pointerValue 返回地址，调用方又把地址存入包级变量，调用结束后仍要能读取 x。localValue 只返回值。查找编译输出中的 moved to heap、escapes 和 inlining，再对照两个基准的 B/op 和 allocs/op。单独返回指针并不总能证明一次堆分配，因为内联后的上下文可能允许进一步优化。
+
+可达性分析从栈、全局变量等根出发。标记期间应用仍可能修改指针，写屏障帮助维持标记正确性，随后清扫可回收空间。每次只保留最新的 escaped，早先对象大多已不可达。这个例子可能有很高的累计分配量，却没有同等规模的常驻增长。
+
+用简化模型估计，上一轮存活堆 64 MiB、可扫描的根 8 MiB，GOGC 为 100 时目标约为 64+(64+8)=136 MiB。调整为 50 时约 100 MiB，通常会更频繁地收集。内存软限制、分配突发和运行时自身开销都会影响实测。GOMEMLIMIT 不等于容器硬上限，进程还可能有外部库占用。参考 [Go GC 指南](https://go.dev/doc/gc-guide)。
+
+### 40.4 怎么从性能文件找到下一次修改
+
+```bash
+go test -run '^$' -bench BenchmarkPoints -benchtime=1s -cpuprofile cpu.out -memprofile heap.out
+go tool pprof -top cpu.out
+go tool pprof -top -alloc_space heap.out
+go test -run TestPoints -count=100 -trace trace.out
+go tool trace -pprof=sched trace.out > sched.out
+go tool pprof -top sched.out
+```
+
+上面的二进制重定向使用 Bash。CPU profile 看运行中样本，flat 是函数自身，cum 含其下游。分配图用 alloc_space 看累计分配，用 inuse_space 看仍保留的空间。采样有误差，不能用很短的运行判断绝对次数。调度延迟图帮助理解可运行任务等了多久。CPU 不高却很慢时还要对照阻塞、互斥与网络等待。参考 [Go 诊断工具](https://go.dev/doc/diagnostics)。
+
+### 40.5 综合改造 · 把逐条发送改成分片
+
+将输入划成连续区间，每次投递 start 与 end，工作者只读原始切片中的对应范围。检查最后一块不足批量时 end 不得越界。测试空输入、长度 1、长度恰好等于批量和超过一条四种情况。并发期间不得让其他代码修改共享底层数组。
+
+提交三列对照，分别记录串行、逐条并发、分批并发的总积分、ns/op、分配量和取消耗时。先确保总积分相同，再决定是否保留并行版本。若任务换成等待数据库，每个工作者所占用的连接也要纳入[高并发容量预算](/study/high-concurrency/)。

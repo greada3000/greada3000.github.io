@@ -1,4 +1,5 @@
 <script setup>
+import { resourceLink } from './movedNotes'
 import { onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { useData, withBase } from 'vitepress'
 import { createPlanet } from './planet'
@@ -112,7 +113,7 @@ onBeforeUnmount(() => cleanup?.())
       @pointerleave="end" @click.capture="guard" @dragstart.prevent>
       <canvas ref="canvas" aria-hidden="true" />
       <a v-for="[name, icon, slug] in tech" :key="name" :aria-label="name"
-        :href="withBase(slug ? '/study/' + slug + '/' : '/notes/github-pages.html')"
+        :href="withBase(slug ? resourceLink(slug) : '/notes/github-pages.html')"
         @pointerenter="hover = $event.pointerType === 'mouse'" @pointerleave="hover = false"
         @focus="focused = true" @blur="focused = false">
         <span>

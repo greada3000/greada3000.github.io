@@ -134,4 +134,4 @@ ORDER BY trx_started LIMIT 15;
 
 回到开头的 850 ms 请求。若修复后获取连接只需 20 ms，其他三段保持不变，这条请求应约为 `8 + 20 + 76 + 76 = 180 ms`。再分别回放正常客户、大客户和热点记录并发更新三类流量。记录每类的延迟分位数、超时数、每请求 SQL 次数和数据库负载。若等待时间下降但错误率上升，检查是否仅仅缩短了超时，导致慢请求提前失败。
 
-[MySQL 命令](/notes/mysql-commands) · [数据库详细教程](/study/java-database/) · [可观测性与性能分析](/study/observability-performance/) · [执行计划参考](https://dev.mysql.com/doc/refman/8.4/en/explain.html)
+[MySQL 命令](/notes/mysql-commands) · [数据库详细教程](/study/java-database/) · [可观测性与性能分析](/notes/observability-performance.html) · [执行计划参考](https://dev.mysql.com/doc/refman/8.4/en/explain.html)

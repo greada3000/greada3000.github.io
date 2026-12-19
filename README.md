@@ -27,20 +27,23 @@ pnpm run dev --port 5173
 
 ## 内容与阅读功能
 
-当前共 41 份学习文档，按以下主题组织：
+当前共 55 份学习文档，按以下主题组织：
+
+初次访问可先选择[推荐学习顺序](https://greada3000.github.io/atlas.html)。方向、阶段与学习目标维护在 [learningPaths.js](docs/.vitepress/theme/learningPaths.js)，课程通过稳定的 slug 引用，分类仍由目录决定。
 
 | 分类 | 主要内容 |
 |---|---|
-| Agent 与项目实践 | Agent 学习路线、基础与原理五讲、RAG 与知识库六讲、框架实战四讲、工具与协作六讲、工程化实战七讲、八大核心能力实战、StudyPilot 项目设计与实施 |
-| 自动化测试 | Java 与 Python 自动化测试、AI Agent 与 RAG 评测实战 |
-| Java 基础与工程 | Java 基础、工程工具、JVM、并发、NIO、TaskHub 项目 |
-| Spring 与 Web 开发 | Spring、Spring Boot、Spring MVC、Session 与 JWT |
-| 数据库与中间件 | SQL、MyBatis、Redis、缓存一致性、消息队列 |
-| 开发与部署 | Docker 使用与项目部署 |
-| 编程语言入门 | Go、Rust 与 C++，涵盖语言基础、并发和项目实践 |
-| 后端与 Agent 进阶 | 网络、Linux、Bash 脚本、测试、Nginx、性能、系统设计、Python、Vue 与算法面试 |
+| Agent 与项目实践 | Agent 基础、RAG、框架、工具与协作、工程化、模型部署与推理优化、StudyPilot 设计与开发教学 |
+| 自动化测试 | CI/CD、Java 与 Python 自动化测试、AI Agent 与 RAG 评测实战 |
+| Java 基础与工程 | Java 基础、工程工具、JVM、并发、NIO、设计模式、反射与代理、Netty、性能调优、TaskHub |
+| Spring 与 Web 开发 | Spring、Spring Boot、MVC、认证、Spring Security、WebFlux、WebSocket 与 SSE |
+| 数据库与中间件 | SQL、MyBatis、Redis、消息队列、PostgreSQL 与 pgvector、MySQL 内核、Elasticsearch |
+| 开发与部署 | Bash、Docker、Prometheus 与 Grafana |
+| 编程语言入门 | Go、Rust、C++ 与 Python，涵盖语言基础、并发和工程实践 |
+| Python 与 Web 开发 | Flask 路由、模板、接口、数据库、测试与多用户权限 |
+| 系统设计与分布式 | 架构、共识、锁与事务、并发、缓存、限流、RPC、容灾与七个案例 |
 
-进阶教程可从[分类总览与实战路线](study/后端与%20Agent%20进阶/后端与Agent进阶学习路线.md)开始，再结合 [TaskHub](study/Java%20基础与工程/TaskHub项目需求说明书.md) 或 [StudyPilot](study/Agent%20与项目实践/StudyPilot智能学习Agent项目设计与实施计划.md) 完成项目。
+进阶教程可从[后端与 Agent 项目学习路线](docs/notes/Agent%20工程/advanced-guide.md)开始，再结合 [TaskHub](study/Java%20基础与工程/TaskHub项目需求说明书.md) 或 [StudyPilot](study/Agent%20与项目实践/StudyPilot智能学习Agent项目设计与实施计划.md) 完成项目。
 
 - 全文搜索支持中文与英文关键词，结果可以直接跳转到正文标题。
 - 长文自动分段，提供分段目录、本段大纲和上下段导航；顶部「上一段」按钮从第二段开始显示。
@@ -142,7 +145,7 @@ pnpm run check
 | 正文顶部导航与下载 | [DocumentMeta.vue](docs/.vitepress/theme/DocumentMeta.vue) |
 | 全站样式 | [custom.css](docs/.vitepress/theme/custom.css) |
 | 网站更新记录 | [changelog.md](docs/changelog.md) |
-| 学习星图和划词批注 | [Atlas.vue](docs/.vitepress/theme/Atlas.vue)、[Annotations.vue](docs/.vitepress/theme/Annotations.vue) |
+| 推荐学习顺序和划词批注 | [Atlas.vue](docs/.vitepress/theme/Atlas.vue)、[Annotations.vue](docs/.vitepress/theme/Annotations.vue) |
 | 工具箱与站内终端 | [Tools.vue](docs/.vitepress/theme/Tools.vue)、[Terminal.vue](docs/.vitepress/theme/Terminal.vue) |
 | 技术原理演示 | [Lab.vue](docs/.vitepress/theme/Lab.vue)、[演示目录](docs/.vitepress/theme/catalog.js)、[scenarios.js](docs/.vitepress/theme/scenarios.js)、[structures.js](docs/.vitepress/theme/structures.js) |
 | 知识库索引 | [notes.data.js](docs/.vitepress/theme/notes.data.js) 自动收录 `docs/notes/**/*.md` 中的标题、摘要、日期和标签 |

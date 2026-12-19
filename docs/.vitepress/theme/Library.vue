@@ -26,6 +26,16 @@ function refresh() {
     const percent = progress(book, r)
     const link = withBase(book.link)
     const card = document.querySelector('.learning-page .vp-doc a[href="' + CSS.escape(link) + '"]')
+    if (card && !card.querySelector('.course-title')) {
+      const title = document.createElement('span')
+      title.className = 'course-title'
+      title.textContent = book.title
+      const count = document.createElement('span')
+      count.className = 'course-count'
+      count.textContent = book.segments.length + ' 段'
+      card.replaceChildren(title, count)
+      card.dataset.category = book.category
+    }
     if (card && r.at) {
       card.dataset.progress = percent + '%'
       card.style.setProperty('--progress', percent + '%')
@@ -54,7 +64,7 @@ onBeforeUnmount(() => window.removeEventListener('storage', refresh))
 
 <template>
   <section class="shelf" aria-label="个人学习记录">
-    <nav class="shelf-tools"><a :href="withBase('/atlas.html')">✦ 学习星图</a></nav>
+    <nav class="shelf-tools"><a :href="withBase('/atlas.html')">推荐学习顺序</a></nav>
     <a v-if="recent.length" class="resume" :href="withBase(recent[0].link)">
       <span>继续学习 · 第 {{ recent[0].last }} 段</span>
       <strong>{{ recent[0].title }} →</strong>

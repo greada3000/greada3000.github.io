@@ -1,4 +1,5 @@
 <script setup>
+import { resourceLink } from './movedNotes'
 import {computed,ref,onMounted,onBeforeUnmount,watch,nextTick} from 'vue'
 import {withBase} from 'vitepress'
 import {catalog,groups,books,defaults,visible} from './toolCatalog.js'
@@ -234,7 +235,7 @@ onBeforeUnmount(clearResult)
         <button @click="reset(true)">清空</button><button @click="reset()">重置示例</button>
       </div>
       <small role="status" v-if="status" class="status">{{status}}</small>
-      <div class="row foot"><small>Ctrl / ⌘ + Enter 运行 · Ctrl / ⌘ + Shift + C 复制</small><a :href="withBase('/study/'+books[groups.indexOf(active.group)]+'/')">相关教程 ↗</a></div>
+      <div class="row foot"><small>Ctrl / ⌘ + Enter 运行 · Ctrl / ⌘ + Shift + C 复制</small><a :href="withBase(resourceLink(books[groups.indexOf(active.group)]))">相关教程 ↗</a></div>
     </section>
   </div>
 </div>

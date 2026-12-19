@@ -1,8 +1,10 @@
+import { movedNotes } from '../docs/.vitepress/theme/movedNotes.js'
 import { readdir, readFile, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
 import { listContent } from './content-folders.mjs'
+import { tracks } from '../docs/.vitepress/theme/learningPaths.js'
 import MarkdownIt from 'markdown-it'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
@@ -28,15 +30,39 @@ async function walk(dir) {
   return result
 }
 const studyFiles = listContent(path.join(root, 'study'))
+const available = new Set(catalog.map(course => course.slug))
+assert.equal(new Set(tracks.map(track => track.id)).size, tracks.length, '学习方向标识重复')
+for (const track of tracks) {
+  const selected = new Set()
+  for (const stage of track.stages) {
+    assert.ok(stage.slugs.length && stage.outcome, '学习阶段缺少课程或目标')
+    for (const slug of stage.slugs) {
+      assert.ok(available.has(slug), `学习方向「${track.name}」引用了不存在的资料：${slug}`)
+      assert.ok(!selected.has(slug), `学习方向「${track.name}」重复引用：${slug}`)
+      selected.add(slug)
+    }
+  }
+}
 assert.deepEqual(catalog.map(d => d.sourcePath).sort(), studyFiles.map(f => f.sourcePath).sort())
 const noteIndex = await readHtml(path.join(dist, 'notes.html'))
 const noteGroups = [...noteIndex.matchAll(/<h2\b[^>]*>(.*?)<\/h2>/gs)]
   .map(([, html]) => html.replace(/<[^>]+>/g, '').replace(/ · \d+$/, '').trim())
-for (const { filename, category } of listContent(path.join(root, 'docs/notes'))) {
+const noteFiles = listContent(path.join(root, 'docs/notes'))
+for (const { slug, anchors, filename } of movedNotes) {
+  const note = noteFiles.find(f => f.filename === slug + '.md')
+  assert.ok(note, '迁移后的笔记缺失：' + slug)
+  const original = await readFile(path.join(root, 'docs/notes', note.sourcePath), 'utf8')
+  assert.equal(await readFile(path.join(dist, 'sources', filename), 'utf8'), original, '笔记下载内容不符：' + slug)
+  for (const [i, hash] of anchors.entries()) {
+    const file = path.join(dist, 'study', slug, i ? (i + 1) + '.html' : 'index.html')
+    assert.ok((await readHtml(file)).includes('href="../../notes/' + slug + '.html' + hash + '"'), '旧分段跳转错误：' + file)
+  }
+}
+for (const { filename, category } of noteFiles) {
   const page = filename.slice(0, -3) + '.html'
   await stat(path.join(dist, 'notes', page))
   assert.ok([page, encodeURI(page)].some(p => noteIndex.includes('notes/' + p)), '笔记未收录：' + filename)
-  assert.ok(noteGroups.includes(category.replaceAll('&', '&amp;')), '知识库缺少分类：' + category)
+  assert.ok(noteGroups.includes(category.replaceAll('&', '&amp;')), '笔记缺少分类：' + category)
 }
 for (const doc of catalog) {
   assert.equal(doc.category, studyFiles.find(f => f.sourcePath === doc.sourcePath).category)
@@ -60,13 +86,13 @@ for (const doc of catalog) {
 }
 assert.deepEqual(
   (await readdir(path.join(dist, 'sources'))).filter(name => name.endsWith('.md')).sort(),
-  catalog.map(doc => doc.filename).sort(),
+  catalog.concat(movedNotes).map(doc => doc.filename).sort(),
   '下载目录残留已删除的原文，或缺少当前原文',
 )
 for (const directory of [path.join(root, 'docs/study'), path.join(dist, 'study')]) {
   assert.deepEqual(
     (await readdir(directory)).sort(),
-    catalog.map(doc => doc.slug).sort(),
+    catalog.concat(directory === path.join(dist, 'study') ? movedNotes : []).map(doc => doc.slug).sort(),
     `学习目录残留非当前文档：${directory}`,
   )
 }

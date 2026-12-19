@@ -1,6 +1,6 @@
 ---
 title: 成长时间线
-description: Greada 博客从 Markdown 阅读器到学习星图的演进。
+description: Greada 博客从 Markdown 阅读器到推荐学习顺序的演进。
 sidebar: false
 pageClass: history-page
 ---
@@ -9,9 +9,9 @@ pageClass: history-page
 
 ## 2026.12.12 · 把学习记录连成星图
 
-星图中每颗星都有对应的学习资料，环形进度来自当前浏览器的阅读记录。顺着连线，可以找到相关主题。
+最初的星图用连线展示学习资料之间的关系。现在同一入口按学习目标和先后顺序列出课程。
 
-[探索星图](/atlas)
+[查看推荐学习顺序](/atlas)
 
 ## 2026.12.10 · 用代码打招呼
 

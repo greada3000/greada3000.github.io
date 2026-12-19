@@ -3,7 +3,7 @@ import { ref,onMounted,onBeforeUnmount } from 'vue'
 import { useRouter,withBase } from 'vitepress'
 import { books } from './reading'
 const router=useRouter(),panel=ref(null),input=ref(null),cmd=ref(''),feedback=ref('')
-const routes={home:['主页','/'],study:['学习资料','/roadmap.html'],stars:['星图','/atlas.html'],tools:['工具','/tools.html'],notes:['知识库','/notes.html'],projects:['项目','/projects.html'],about:['关于','/about.html'],random:['随机阅读','']}
+const routes={home:['主页','/'],study:['学习资料','/roadmap.html'],stars:['推荐学习顺序','/atlas.html'],tools:['工具','/tools.html'],notes:['笔记','/notes.html'],projects:['项目','/projects.html'],about:['关于','/about.html'],random:['随机阅读','']}
 function open(){
   if (document.querySelector('dialog[open]')) return
   panel.value.showModal()
