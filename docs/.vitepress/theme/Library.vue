@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
 import { withBase } from 'vitepress'
+import { stagesFor } from '../courseStages'
 import { books, load, save, progress } from './reading'
 
 const records = ref([])
@@ -32,7 +33,8 @@ function refresh() {
       title.textContent = book.title
       const count = document.createElement('span')
       count.className = 'course-count'
-      count.textContent = book.segments.length + ' 段'
+      const stages = stagesFor(book.slug, book.segments.length)
+      count.textContent = (stages.length ? stages.length + ' 阶段 · ' : '') + book.segments.length + ' 段'
       card.replaceChildren(title, count)
       card.dataset.category = book.category
     }

@@ -1,12 +1,49 @@
 ---
 title: Git 常用命令与提交检查
 tags: [Git, 常用命令, 工程实践]
-summary: 对照工作区、暂存区和上一次提交，找出漏加的文件。
+summary: "按改动所在位置撤销错误，练习找回提交、临时切换任务、处理分支冲突与发布前检查。"
 date: '2026-12-12'
+kind: 命令速查
 sidebar: false
 ---
 
 # Git 常用命令与提交检查
+
+## 改错文件后先保留现场
+
+假设 README 同时改了标题和安装命令，只想撤回标题。先用 `git status --short` 看两列，左列表示暂存区相对 HEAD 的变化，右列表示工作区相对暂存区的变化。`MM` 表示两份差异都要看。先把重要文件另存一份，以下操作在练习分支进行。
+
+| 现在在哪一步 | 做法 | 如何确认 |
+| --- | --- | --- |
+| 只改了工作区 | `git restore -p -- README.md` 只确认想丢弃的块 | `git diff` 仍保留安装命令。两个修改在同一块时先拆分或手动编辑 |
+| 错误也已暂存 | `git restore --staged -p -- README.md`，再处理工作区 | `git diff --cached` 不再有该块，文件里的文字仍在 |
+| 仅最近一次本地提交的说明写错 | 确认暂存区为空后 `git commit --amend -m "修订安装说明"` | `git log -1` 显示新说明和新提交号 |
+| 本地最后一次普通提交需重新拆分 | 干净分支先 `git branch rescue-before-split`，再 `git reset --mixed HEAD^` | HEAD 回到父提交，修改留在工作区，新增文件可能变为未跟踪 |
+| 普通提交已共享 | 在干净分支 `git revert 提交号` | `git show HEAD` 包含反向差异，检查后续功能是否依赖原改动 |
+
+[restore 的来源选择](https://git-scm.com/docs/git-restore)决定恢复后的内容。工作区覆盖掉的未提交文字通常无法靠 reflog 找回。若误移了分支指针，先 `git reflog --date=local` 找旧提交，用 `git show 提交号` 核对，再 `git branch recovered 提交号` 建保护分支。日志是本地的，也会过期。
+
+## 修复任务插队，回来时分支已经分叉
+
+```bash
+git stash push -u -m "未完成的安装说明"
+git stash list
+git switch main
+git pull --ff-only
+git switch -
+git stash apply --index 'stash@{0}'
+```
+
+从个人分支开始。`-u` 包含未跟踪文件，不含忽略文件。确认真的产生了新条目，再切分支。快进失败说明需要先核对历史。回来前确认上一分支仍是原分支，条目名称也匹配。`apply` 保留备份，`--index` 尝试恢复暂存状态。冲突时先解冲突，不要反复应用。核对两份 diff 和未跟踪文件后，才考虑 `git stash drop 'stash@{0}'`。
+
+完成个人修改并提交后，`git fetch origin`，再看 `git log --oneline --left-right HEAD...origin/main`。两侧都有提交时按目标选一种方式。
+
+- 保留分叉记录用 `git merge origin/main`。若同一行冲突，`git diff --name-only --diff-filter=U` 列出文件。打开文件合并两边意图，去掉冲突标记，`git add -- README.md` 后 `git merge --continue`。
+- 仅整理未共享的个人提交可用 `git rebase origin/main`，逐个重放，每次解决后 `git rebase --continue`。提交号会变，先留备份分支。
+- 只取某次独立修复用 `git cherry-pick 提交号`。先核对依赖，解决冲突后 `git cherry-pick --continue`。
+
+操作开始前保持工作区干净。处理中决定放弃时用对应的 `git merge --abort`、`git rebase --abort` 或 `git cherry-pick --abort`。完成后看提交图、运行测试并构建，避免合并时悄悄丢掉另一侧的改动。
+
 
 ## 从分支开始
 
@@ -74,4 +111,4 @@ git blame -L 1,12 -- README.md
 
 仅需快进同步且本地没有分叉时，使用 `git pull --ff-only`。已经共享的错误提交可以通过 `git revert 提交号` 创建反向提交，执行前先核对依赖关系与工作区状态。
 
-[建站记录](/notes/github-pages)
+[建站记录](/notes/github-pages.html) · [系统学习 Git 与构建工具](/study/java-tooling/)

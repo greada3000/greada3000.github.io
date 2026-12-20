@@ -1,12 +1,76 @@
 ---
 title: 数据库慢查询与连接池等待排查
 tags: [MySQL, 排障, 性能]
-summary: 拆分耗时，避免把连接池排队误认为慢查询。
+summary: "拆开连接池排队、SQL 与锁等待，用两个请求复现连接被占用，再用 MySQL 双会话验证阻塞。"
 date: '2026-12-12'
+kind: 故障排查
 sidebar: false
 ---
 
 # 数据库慢查询与连接池等待排查
+
+## 慢请求在等谁
+
+先记录四个时间点，申请连接、取得连接、SQL 返回、归还连接。**申请到取得**是排队，**取得到归还**是持有。后者还可能包含远程调用和应用处理。若慢请求在申请阶段停住，应查稍早拿到连接的请求。
+
+用 Python 3.11 的一个信号量模拟只有一条连接的池。保存为 `pool_probe.py`，执行 `python pool_probe.py`。事件保证 B 在 A 拿到连接后才申请，实验无需数据库。
+
+```python
+import asyncio
+from time import perf_counter
+
+async def run(fixed):
+    pool = asyncio.Semaphore(1)
+    acquired = asyncio.Event()
+    async def owner():
+        async with pool:
+            acquired.set()
+            await asyncio.sleep(0.02)  # 读取并复制所需字段
+            if not fixed:
+                await asyncio.sleep(0.30)  # 下游等待
+        if fixed:
+            await asyncio.sleep(0.30)
+
+    async def reader():
+        await acquired.wait()
+        start = perf_counter()
+        async with pool:
+            got = perf_counter()
+            await asyncio.sleep(0.01)
+            print(fixed, round((got-start)*1000), round((perf_counter()-got)*1000))
+    await asyncio.gather(owner(), reader())
+
+asyncio.run(run(False))
+asyncio.run(run(True))
+```
+
+示例输出 `False 320 10` 和 `True 20 10`，单位毫秒。调度会引入偏差。B 的 SQL 未变，A 的远程调用也仍花 300 ms，但 B 可以提前使用已归还的连接。前提是远程调用只需要已复制的数据，允许离开事务。涉及库存扣减等一致性约束时，要先设计状态校验与补偿，不能直接提前提交。生产池还有建连、校验、超时和失效重建成本。
+
+## 对照实验，已拿到连接仍然卡住
+
+在两个独立 MySQL 8 客户端选择同一空练习库，确认没有同名表。使用普通 InnoDB 表，临时表无法跨会话共享。先在 A 执行以下语句。
+
+```sql
+CREATE TABLE wait_lab_42 (id INT PRIMARY KEY, qty INT NOT NULL) ENGINE=InnoDB;
+INSERT INTO wait_lab_42 VALUES (1, 10);
+COMMIT;
+START TRANSACTION;
+SELECT CONNECTION_ID();
+SELECT qty FROM wait_lab_42 WHERE id=1 FOR UPDATE;
+```
+
+A 保持事务打开。B 用以下语句记录自己的连接号并尝试更新。
+
+```sql
+SELECT CONNECTION_ID();
+START TRANSACTION;
+UPDATE wait_lab_42 SET qty=qty-1 WHERE id=1;
+```
+
+B 已取得连接，等待 A 持有的记录锁。此时用 A 查询 `SELECT waiting_pid, blocking_pid FROM sys.innodb_lock_waits;`，有权限时应见 B 指向 A。接着 A 执行 `ROLLBACK;`，B 的更新应返回。B 在本事务查询库存应为 9，执行 `ROLLBACK;` 后再查为 10。若已超时，先在 B 显式回滚，再缩短观察时间重试。两端结束事务后只在练习库移除本次创建的 `wait_lab_42` 表。DDL 会隐式提交。
+
+若 B 立刻返回，先核对库名、连接号是否不同、A 是否自动结束事务，以及两边主键是否一致。[MySQL 锁定读规则](https://dev.mysql.com/doc/refman/8.0/en/innodb-locking-reads.html) · [索引与事务实验](/study/mysql-engine/)
+
 
 一个列表接口耗时 850 ms，数据库的慢查询记录却很少。可以先挑一条慢请求，用同一个请求标识对齐应用日志与数据库调用。
 

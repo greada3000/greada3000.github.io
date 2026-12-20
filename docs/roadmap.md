@@ -9,7 +9,7 @@ next: false
 
 # 学习资料
 
-55 份学习文档，按主题整理。长文保留分段阅读，可通过左侧目录切换章节，或使用顶部搜索查找正文。每段上方均可下载完整 Markdown 原文。
+86 门课程，从基础原理到实战练习。按[推荐顺序](/atlas.html)选课，长课可按阶段练习并自查，支持分段阅读和下载完整 Markdown。查命令、排故障或比较方案，请看[笔记](/notes.html)。
 
 ## Agent 与项目实践
 
@@ -23,6 +23,14 @@ next: false
 - [StudyPilot 智能学习 Agent 项目设计与实施计划：Java / Python 双路线 · 13 段](/study/studypilot/)
 - [大模型部署与推理优化：从本地问答到并发服务 · 5 段](/study/llm-serving/)
 - [StudyPilot 完整项目开发实战：搭建能引用原文的学习助手 · 7 段](/study/studypilot-lab/)
+- [Transformer 源码级实战：从注意力矩阵到手写自回归模型 · 4 段](/study/transformer-lab/)
+- [大模型微调、LoRA 与 QLoRA：从低秩更新到质量验收 · 4 段](/study/lora-lab/)
+- [AI Gateway 与多模型路由：预算、流式降级和成本归因 · 4 段](/study/ai-gateway/)
+- [Agent 沙箱与代码执行：隔离边界、资源预算和结果验收 · 4 段](/study/agent-sandbox/)
+- [Agent 安全与权限控制：授权、审批和幂等执行 · 4 段](/study/agent-permissions/)
+- [GraphRAG 与知识图谱：从三元组到多跳证据检索 · 4 段](/study/graphrag-lab/)
+- [多模态 Agent：从图像分块到带证据的票据审核 · 4 段](/study/multimodal-agent/)
+- [Agent 生产部署与运维：任务恢复、容量规划与灰度回退 · 4 段](/study/agent-ops/)
 
 ## 自动化测试
 
@@ -42,6 +50,10 @@ next: false
 - [Java 反射、注解与动态代理：实现一个微型调用框架 · 7 段](/study/java-reflection/)
 - [Netty 网络编程：从字节流到可靠的长连接 · 5 段](/study/netty/)
 - [Java 性能调优与故障排查：从现象到验证 · 5 段](/study/java-diagnostics/)
+- [Java 集合源码与选型：从任务列表到并发索引 · 4 段](/study/java-collections/)
+- [Lambda 与 Stream：从函数接口到并行归约 · 4 段](/study/java-streams/)
+- [Java IO、BIO、NIO 与 AIO：从复制文件到网络选型 · 4 段](/study/java-io/)
+- [Java 21 新特性与虚拟线程：实现有界并发查询 · 4 段](/study/java21/)
 
 ## Spring 与 Web 开发
 
@@ -52,6 +64,10 @@ next: false
 - [Spring Security 深入实战：登录、授权与访问控制测试 · 5 段](/study/spring-security/)
 - [Spring WebFlux 响应式编程：从订阅到背压 · 5 段](/study/webflux/)
 - [WebSocket、SSE 与实时通信：实现任务进度与断线恢复 · 5 段](/study/realtime/)
+- [Spring AOP 与事务：从代理调用到真实回滚 · 4 段](/study/spring-tx/)
+- [Spring Boot 自动装配与 Starter 开发：实现可覆盖的导出器 · 4 段](/study/boot-starter/)
+- [Spring Cloud Alibaba：从服务拆分到动态发现与配置 · 4 段](/study/cloud-alibaba/)
+- [Nacos、Gateway、OpenFeign 与 Sentinel：追踪一次跨服务请求 · 4 段](/study/cloud-traffic/)
 
 ## 数据库与中间件
 
@@ -63,12 +79,18 @@ next: false
 - [PostgreSQL 与 pgvector：从建表到混合检索 · 5 段](/study/postgres-vector/)
 - [MySQL 底层原理与性能优化：从数据页到慢查询 · 5 段](/study/mysql-engine/)
 - [Elasticsearch：从倒排索引到搜索服务 · 5 段](/study/elasticsearch/)
+- [数据库设计与建模：从业务规则到订单表演进 · 4 段](/study/data-modeling/)
+- [MyBatis-Plus 实战：从 Mapper 注入到乐观锁与分页 · 4 段](/study/mybatis-plus/)
+- [Kafka 深入实战：从分区日志到消费恢复 · 4 段](/study/kafka-lab/)
+- [RabbitMQ 深入实战：路由、双向确认与死信 · 4 段](/study/rabbit-lab/)
 
 ## 开发与部署
 
 - [Docker 详细使用教程：从入门到项目实战 · 11 段](/study/docker/)
 - [Bash 常用命令与脚本编程：从终端操作到日志分析 · 5 段](/study/bash/)
 - [Prometheus 与 Grafana：从指标采集到告警处置 · 5 段](/study/prometheus-grafana/)
+- [Nginx 从入门到高级：静态站点、反向代理与平滑发布 · 4 段](/study/nginx-guide/)
+- [Kubernetes 从入门到高级：声明式部署与故障恢复 · 4 段](/study/kubernetes/)
 
 ## 编程语言入门
 
@@ -80,6 +102,8 @@ next: false
 ## Python 与 Web 开发
 
 - [Python Flask 入门与实战：从第一个路由到可靠的学习清单 · 16 段](/study/flask-guide/)
+- [FastAPI 从入门到高级：构建可验证的学习清单接口 · 4 段](/study/fastapi-guide/)
+- [SQLAlchemy 2 与 Alembic：会话、事务、并发冲突与迁移 · 4 段](/study/sqlalchemy-guide/)
 
 ## 系统设计与分布式
 
@@ -92,3 +116,16 @@ next: false
 - [RPC 与 gRPC：从协议定义到服务治理 · 5 段](/study/grpc/)
 - [高可用与容灾设计：从恢复目标到切换演练 · 5 段](/study/disaster-recovery/)
 - [经典系统设计案例：七种产品的设计与推演 · 7 段](/study/system-cases/)
+
+## 前端开发
+
+- [JavaScript 从入门到异步实战：做一份可筛选清单 · 4 段](/study/javascript-guide/)
+- [TypeScript 实战：为接口数据、状态和组件建立类型约束 · 4 段](/study/typescript-guide/)
+- [Vue 3 与前后端分离：从响应式到清单交付 · 13 段](/study/vue-guide/)
+- [React 19 从入门到高级：用 TypeScript 构建学习清单 · 13 段](/study/react-guide/)
+
+## 计算机基础
+
+- [计算机网络：从字节、寻址到 HTTP 与实时通信 · 4 段](/study/networks-course/)
+- [操作系统：从进程调度到虚拟内存、文件与服务生命周期 · 4 段](/study/os-course/)
+- [数据结构与算法：从复杂度推导到课程依赖调度 · 4 段](/study/algorithms-course/)

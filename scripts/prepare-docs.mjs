@@ -73,6 +73,37 @@ const courses = [
   "grpc",
   "disaster-recovery",
   "system-cases",
+  "java-collections",
+  "java-streams",
+  "java-io",
+  "java21",
+  "spring-tx",
+  "boot-starter",
+  "data-modeling",
+  "mybatis-plus",
+  "kafka-lab",
+  "rabbit-lab",
+  "cloud-alibaba",
+  "cloud-traffic",
+  "fastapi-guide",
+  "sqlalchemy-guide",
+  "javascript-guide",
+  "typescript-guide",
+  "vue-guide",
+  "react-guide",
+  "nginx-guide",
+  "kubernetes",
+  "networks-course",
+  "os-course",
+  "algorithms-course",
+  "transformer-lab",
+  "lora-lab",
+  "ai-gateway",
+  "agent-sandbox",
+  "agent-permissions",
+  "graphrag-lab",
+  "multimodal-agent",
+  "agent-ops",
 ];
 const order = new Map([...aliases.keys(), ...courses].map((name, i) => [name, i]));
 const studyRoot = path.join(root, "study");
@@ -297,7 +328,7 @@ await writeFile(
 const groups = [...new Set(catalog.map((doc) => doc.category))];
 await writeFile(
   path.join(root, "docs/roadmap.md"),
-  `---\ntitle: 学习资料\ndescription: Java、Spring、数据库、Agent 与工程实践的系统学习资料。\npageClass: learning-page\nfooter: false\nprev: false\nnext: false\n---\n\n# 学习资料\n\n${catalog.length} 份学习文档，按主题整理。长文保留分段阅读，可通过左侧目录切换章节，或使用顶部搜索查找正文。每段上方均可下载完整 Markdown 原文。\n\n` +
+  `---\ntitle: 学习资料\ndescription: Java、Spring、数据库、Agent 与工程实践的系统学习资料。\npageClass: learning-page\nfooter: false\nprev: false\nnext: false\n---\n\n# 学习资料\n\n${catalog.length} 门课程，从基础原理到实战练习。按[推荐顺序](/atlas.html)选课，长课可按阶段练习并自查，支持分段阅读和下载完整 Markdown。查命令、排故障或比较方案，请看[笔记](/notes.html)。\n\n` +
     groups
       .map(
         (group) =>

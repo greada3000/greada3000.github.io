@@ -1,12 +1,37 @@
 ---
 title: Docker 常用命令与容器排查
 tags: [Docker, 容器, 日志]
-summary: 从拉取镜像、启动第一个网页到挂载、网络、构建、Compose、日志排查与清理。
+summary: "按容器退出、端口不通、日志和磁盘占用查命令，区分可重建镜像与需要备份的数据卷。"
 date: '2026-12-12'
+kind: 命令速查
 sidebar: false
 ---
 
 # Docker 常用命令与容器排查
+
+## 按故障找命令
+
+以下以本机 `lab-web` 为例。还没有容器时先 [启动练习网页](#先跑通一个网页)。每次先看 `docker context show`，确认操作对象。
+
+| 现象 | 先执行 | 重点看什么 |
+| --- | --- | --- |
+| 列表里找不到 | `docker ps -a --filter name=lab-web` | `-a` 包括退出实例，空结果再查上下文和名称 |
+| 启动后马上退出 | `docker inspect lab-web` | 在 State 中比对 ExitCode、Error、OOMKilled 与结束时间 |
+| 日志刷得太快 | `docker logs --since 10m --tail 80 -t lab-web` | 最近十分钟末尾最多 80 行，带时间。需跟随再加 `-f` |
+| 容器运行但本机连不上 | `docker port lab-web 80/tcp` | 练习中应映射至 127.0.0.1:18081，只接受本机访问 |
+| 偶发卡顿 | `docker stats --no-stream lab-web` | 单次快照只作起点，连续观察 CPU、内存和 I/O |
+| 磁盘紧张 | `docker system df -v` | 区分镜像层、构建缓存和卷，再读 [存储清单](#镜像、网络、卷和磁盘) |
+
+### 退出码 137 要不要扩大内存
+
+137 常见于进程收到 SIGKILL。若 OOMKilled 为 true，对齐容器内存限额、宿主机事件和故障时间。若为 false，检查停止超时、部署替换与人工操作。先保留日志和启动参数再重启。日志为空时核对进程是否写入标准输出、日志驱动是否可读，参考 [日志参数](https://docs.docker.com/reference/cli/docker/container/logs/)。
+
+::: warning 删除前先确认数据归属
+用 `docker inspect lab-web` 的 Mounts 字段核对源、目标和挂载类型。删除容器会丢失其可写层，带 `-v` 的 Compose 清理还可能移除项目卷。先把重要数据备份并恢复到隔离环境验证。镜像重建不会恢复数据库内容。
+:::
+
+[退出与性能诊断](#排查退出和变慢) · [Compose](#compose-日常操作) · [系统学习镜像与交付](/study/docker/)
+
 
 把镜像理解为交付模板，把容器理解为由模板创建的运行实例。重新构建同名镜像不会自动替换已经创建的容器。先确认当前上下文和容器身份，避免把本机和其他环境混在一起。
 

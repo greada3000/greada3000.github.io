@@ -4,6 +4,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
 import { listContent } from './content-folders.mjs'
+import { stagesFor } from '../docs/.vitepress/courseStages.js'
 import { tracks } from '../docs/.vitepress/theme/learningPaths.js'
 import MarkdownIt from 'markdown-it'
 
@@ -65,6 +66,11 @@ for (const { filename, category } of noteFiles) {
   assert.ok(noteGroups.includes(category.replaceAll('&', '&amp;')), '笔记缺少分类：' + category)
 }
 for (const doc of catalog) {
+  const stages = stagesFor(doc.slug, doc.segments.length)
+  for (const stage of stages) {
+    assert.ok([stage.prerequisite, stage.title, stage.goal, stage.task, stage.check].every(s => s?.trim()),
+      '阶段说明不完整 ' + doc.slug)
+  }
   assert.equal(doc.category, studyFiles.find(f => f.sourcePath === doc.sourcePath).category)
   const original = await readFile(path.join(root, 'study', doc.sourcePath), 'utf8')
   assert.equal(await readFile(path.join(dist, 'sources', doc.filename), 'utf8'), original, `原文下载不完整：${doc.filename}`)
@@ -76,6 +82,11 @@ for (const doc of catalog) {
     generatedCode.push(...codeBlocks(body))
     assert.equal(parser.parse(body, {}).filter(token => token.type === 'heading_open' && token.tag === 'h1').length, 1, `一级标题重复：${relative}`)
     const html = await readFile(path.join(dist, relative + '.html'), 'utf8')
+    if (stages.length) {
+      const stage = stages.find(s => index + 1 >= s.start && index + 1 <= s.end)
+      assert.ok(stage && html.includes('class="stage-guide"') && html.includes(stage.title),
+        '阶段指南缺失 ' + relative)
+    }
     assert.ok(html.includes('document-meta'), `缺少文档导航：${relative}`)
     for (const [id, page] of Object.entries(doc.headingPages)) {
       if (page === index + 1) assert.ok(html.includes(`id="${id}"`), `旧标题锚点丢失：${relative}#${id}`)

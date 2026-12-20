@@ -3,6 +3,7 @@ title: "操作系统与 Linux：让服务可运行、可诊断、可恢复"
 tags: ["进程","Linux"]
 summary: 从进程、内存和文件权限入手，排查服务异常。
 date: "2026-12-19"
+kind: 原理解析
 sidebar: false
 outline: 2
 sourceFile: 02-操作系统与Linux.md

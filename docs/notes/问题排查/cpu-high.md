@@ -1,12 +1,62 @@
 ---
 title: CPU 占用过高排查
 tags: [Linux, JVM, 性能]
-summary: 从主机负载定位到进程、原生线程、Java 调用栈和验证指标。
+summary: "从高 CPU 线程追到重复重试，用有时间上限的 Java 实验对照调用次数、热点栈和失败率。"
 date: '2026-12-12'
+kind: 故障排查
 sidebar: false
 ---
 
 # CPU 占用过高排查
+
+## 先做一次能停下来的重试实验
+
+下游立即返回“暂不可用”时，哪怕请求数没有增加，调用方也可能用满一个核。先看每个请求产生了多少次下游尝试，再看重试线程是否持续消耗 CPU。以下 JDK 17 程序仅在本机空闲的开发环境运行，模拟一个请求，不发网络包，忙等最多两秒。
+
+```java
+public class RetryProbe {
+    static volatile long calls;
+    static boolean unavailable() {
+        calls++;
+        return true;
+    }
+    public static void main(String[] args) throws Exception {
+        boolean bounded = args.length > 0;
+        long start = System.nanoTime();
+        while (System.nanoTime() - start < 2_000_000_000L && unavailable()) {
+            if (bounded) {
+                if (calls >= 3) break;
+                Thread.sleep(50 * calls);
+            }
+        }
+        System.out.printf("attempts=%d failed=true%n", calls);
+    }
+}
+```
+
+```bash
+javac RetryProbe.java
+java RetryProbe
+java RetryProbe bounded
+```
+
+第一轮每次失败立刻回到判断，次数取决于机器。第二轮等待 50 和 100 毫秒，第三次失败就结束。两轮都是失败，说明只控制了开销。真实调用还要把剩余总预算传给网络层，每次重试前核对操作是否幂等。若服务器给出明确拒绝，提前结束。
+
+### 怎么把现场证据对到代码
+
+以下为 Linux 长时间运行服务的示意采样，短实验可能在工具连接前已结束。按下文命令同时采集，避免进程重启后复用旧线程号。
+
+```text
+时刻     TID    %CPU    nid       反复出现的调用
+10:02:01 12361  97.3    0x3049    Client.retry -> Client.send
+10:02:03 12361  98.1    0x3049    Client.retry -> Client.classify
+10:02:05 12361  96.8    0x3049    Client.retry -> Client.send
+```
+
+栈顶会变化，共同调用者是 retry。若业务请求每秒 100 次、下游尝试每秒 4600 次，先确认两种计数属于同一批请求，排除批量扇出后再推断重试放大。若栈集中在 GC 线程，改查分配速率和回收后基线。若是工作线程反复处理同一页，记录游标变化，为无进展分页设置退出条件。单次 RUNNABLE 快照无法区分这些情况。
+
+可继续练习 [JVM 诊断与性能调优](/study/java-diagnostics/)，线上采样前核对 [jcmd 命令开销](https://docs.oracle.com/en/java/javase/17/docs/specs/man/jcmd.html)。
+
 
 先明确百分比的分母。Linux top 默认模式下一个忙碌的逻辑核可表现为约 100%，多线程进程可能超过 100%。容器面板还可能按 CPU 配额归一化。先对齐采样时间、配额、核数和业务吞吐。
 

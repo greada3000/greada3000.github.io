@@ -6,6 +6,26 @@ sidebar: false
 
 # 更新日志
 
+## 2026 年 12 月 20 日
+
+- 扩写 [Vue 3](/study/vue-guide/)，新增 [React 19](/study/react-guide/)。两门课程各含 13 节，使用同一套清单接口，配有分页、收藏、路由、请求乱序测试与交付练习。已更新[前端学习顺序](/atlas.html)。
+
+- [推荐学习顺序](/atlas.html)新增计算机基础与前端方向，配合 [计算机网络](/study/networks-course/)、[操作系统](/study/os-course/)、[数据结构与算法](/study/algorithms-course/) 完成从数据到请求的练习。
+- Java 后端新增 [集合源码](/study/java-collections/)、[Stream](/study/java-streams/)、[Java IO](/study/java-io/)、[Java 21](/study/java21/)、[AOP 与事务](/study/spring-tx/)、[Starter 开发](/study/boot-starter/)，从对象存储、并发等待练到事务回滚与条件装配。
+- 数据与服务新增 [数据库建模](/study/data-modeling/)、[MyBatis-Plus](/study/mybatis-plus/)、[Kafka](/study/kafka-lab/)、[RabbitMQ](/study/rabbit-lab/)、[Spring Cloud Alibaba](/study/cloud-alibaba/)、[微服务流量治理](/study/cloud-traffic/)，练习并发更新、消息恢复与服务发现。
+- 用 [FastAPI](/study/fastapi-guide/)、[SQLAlchemy 与 Alembic](/study/sqlalchemy-guide/)、[JavaScript](/study/javascript-guide/)、[TypeScript](/study/typescript-guide/)、[Vue 3](/study/vue-guide/)、[Nginx](/study/nginx-guide/)、[Kubernetes](/study/kubernetes/) 串联接口、页面和发布验收。
+- [笔记](/notes.html)新增 [JVM](/notes/jvm-stalls.html)、[Spring](/notes/spring-startup.html)、[MySQL](/notes/mysql-production.html)、[Redis](/notes/redis-incidents.html)、[消息队列](/notes/queue-incidents.html)、[Docker](/notes/docker-incidents.html)、[Python](/notes/python-runtime.html)、[HTTP](/notes/http-incidents.html)、[Agent](/notes/agent-incidents.html)、[RAG](/notes/rag-incidents.html) 十篇故障分析，附复现条件和复测步骤。
+- Agent 进阶新增 [Transformer](/study/transformer-lab/)、[LoRA 与 QLoRA](/study/lora-lab/)、[AI Gateway](/study/ai-gateway/)、[执行沙箱](/study/agent-sandbox/)、[Agent 权限](/study/agent-permissions/)、[GraphRAG](/study/graphrag-lab/)、[多模态 Agent](/study/multimodal-agent/)、[Agent 运维](/study/agent-ops/)，涵盖手写模型、证据核验、权限与故障恢复。
+
+
+- [笔记](/notes.html)支持按内容类型、分类和技术标签组合筛选。搜索正文、命令或错误信息，可从高亮片段直接跳到匹配小节。
+- [学习](/roadmap.html)为 25 门长课增加 99 个阶段。可从 [Java 并发](/study/java-concurrency/)、[Rust](/study/rust-guide/) 或 [Agent 评测](/study/agent-evaluation/) 查看阶段目标、前置知识和验收练习。自查状态在本机单独保存。
+
+- [学习](/roadmap.html)按课程练习，[笔记](/notes.html)按问题查阅。补充 [SSH 连接](/notes/github-ssh.html)、[Pages 发布](/notes/github-pages.html)、[Git 撤销](/notes/git-review.html)、[IDEA 调试](/notes/idea-config.html)、[JDK 版本](/notes/java-environment.html)与 [Maven 冲突](/notes/maven-config.html)的判断步骤。
+- 为 [CPU 过高](/notes/cpu-high.html)、[JVM 内存溢出](/notes/jvm-oom.html)、[慢请求](/notes/slow-request.html)增加可复现实验和修复对照。
+- 用 [Agent 工单](/notes/agent-01-planning.html)、[异步取消](/notes/python-agent.html)、[Vue 请求乱序](/notes/frontend-vue.html)、[重复提交](/notes/system-design-distributed.html)、[测试偶发失败](/notes/testing-cicd.html)与[延迟告警](/notes/observability-performance.html)演示如何验证方案，补充[项目验收表](/notes/advanced-guide.html)。
+- [Docker](/notes/docker-commands.html)、[Linux](/notes/linux-commands.html)、[MySQL](/notes/mysql-commands.html)、[正则](/notes/regex.html)和 [tmux 与 Screen](/notes/tmux-screen.html)新增场景速查、反例及操作风险提示。
+
 ## 2026 年 12 月 19 日
 
 - 扩写[软件架构](/study/architecture/)、[分布式原理](/study/distributed-core/)、[锁与事务](/study/locks-transactions/)及 [gRPC](/study/grpc/)，从预约请求的幂等处理练到断点续传。

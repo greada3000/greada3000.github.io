@@ -1,12 +1,52 @@
 ---
 title: JVM 内存溢出排查
 tags: [Java, JVM, 内存]
-summary: 根据异常原文区分堆、元空间、直接内存、线程和容器限制。
+summary: "区别 Java 堆、堆外与容器终止，用限额实验追踪缓存引用，比较相同输入下的保留量。"
 date: '2026-12-12'
+kind: 故障排查
 sidebar: false
 ---
 
 # JVM 内存溢出排查
+
+## 同一批任务，为什么只在长时间运行后溢出
+
+先保留完整错误原文与重启时间。若是 `Java heap space`，一个常见问题是任务已完成，但结果仍可从常驻缓存访问。垃圾收集器依据对象可达性工作，业务上的“完成”不会自动释放引用。用 JDK 17 在独立本地终端保存 `CacheProbe.java`，不要把下面的小堆参数加到真实服务。
+
+```java
+import java.util.ArrayDeque;
+
+public class CacheProbe {
+    public static void main(String[] args) {
+        var results = new ArrayDeque<byte[]>();
+        for (int i = 1; i <= 512; i++) {
+            results.addLast(new byte[256 * 1024]);
+            if (args.length > 0 && results.size() > 8) results.removeFirst();
+            if (i % 32 == 0)
+                System.out.printf("done=%d kept=%d%n", i, results.size());
+        }
+    }
+}
+```
+
+```bash
+javac CacheProbe.java
+java -Xmx32m -Xlog:gc CacheProbe
+java -Xmx32m -Xlog:gc CacheProbe bounded
+```
+
+第一条 java 命令预期**故意失败**，等进程退出再执行第二条。单个数组 256 KiB，512 个净载荷合计 128 MiB。第一轮在 `done=32 kept=32` 后还会增长，触发回收也无法释放队列持有的数组。具体停止位置受对象头、堆布局等影响。第二轮应打印 `done=512 kept=8`，队列净载荷约 2 MiB，瞬间还会有新分配的数组。它依然分配过 128 MiB，改变的是同时保留的数量。
+
+| 现场时间线（示例） | 判断 | 下一条证据 |
+| --- | --- | --- |
+| 相同批次结束后，回收后占用从 80 到 140 再到 200 MiB | 存活集合增长 | 对照缓存条目、队列深度和对象到 GC Root 的引用链 |
+| 一次大导出冲高，结束后回到 80 MiB | 峰值可能超预算 | 用分页与流式写出对照单次导出峰值 |
+| Java 堆平稳，容器重启且有 oom_kill 增量 | 可能是容器内存压力 | 对齐事件时间、RSS、线程和直接缓冲区，不能只凭退出码 137 定因 |
+
+线上若发现大量 byte 数组，先确认是谁持有它们。下载缓冲区、压缩库和缓存都可能贡献同一类型。允许淘汰的缓存可按总字节和存活时间限制，未交付任务则应限流或持久化，直接丢弃会损失结果。复测时核对任务总数、缺失数、回收后基线和命中率，避免用数据丢失换取低内存。
+
+[学习 JVM 内存模型与回收](/study/java-jvm/) · [继续做诊断实验](/study/java-diagnostics/)
+
 
 先保存第一条异常、进程启动参数、JDK 版本和故障时间。进程退出但没有 Java 异常时，先查容器与系统事件。容器内存超限可能由操作系统直接终止进程，JVM 未必有机会生成堆转储。
 

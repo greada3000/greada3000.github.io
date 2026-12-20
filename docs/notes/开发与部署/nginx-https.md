@@ -3,6 +3,7 @@ title: "Nginx 与 HTTPS：代理、路径、超时与上线检查"
 tags: ["Nginx","HTTPS"]
 summary: 检查代理路径、证书和超时，定位常见网关错误。
 date: "2026-12-19"
+kind: 实践经验
 sidebar: false
 outline: 2
 sourceFile: 04-Nginx与HTTPS.md

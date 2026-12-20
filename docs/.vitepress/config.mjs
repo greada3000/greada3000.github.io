@@ -1,4 +1,5 @@
 import { defineConfig } from "vitepress";
+import { stagesFor } from './courseStages.js'
 import catalog from "./generated/catalog.json" with { type: "json" };
 
 const groups = [...new Set(catalog.map((doc) => doc.category))];
@@ -18,16 +19,26 @@ const escapeHtml = (text) =>
         char
       ],
   );
+function courseDirectory(doc) {
+  const stages = stagesFor(doc.slug, doc.segments.length)
+  const items = doc.segments.map((section, index) => ({
+    text: (index + 1) + '. ' + escapeHtml(section.label),
+    link: section.link,
+  }))
+  if (!stages.length) return { text: '分段目录', items }
+  return {
+    text: '阶段目录',
+    items: stages.map(stage => ({
+      text: stage.number + ' · ' + stage.title,
+      collapsed: true,
+      items: items.slice(stage.start - 1, stage.end),
+    })),
+  }
+}
 for (const doc of catalog)
   sidebar[`/study/${doc.slug}/`] = [
     { text: "学习资料", link: "/roadmap" },
-    {
-      text: "分段目录",
-      items: doc.segments.map((section, index) => ({
-        text: `${index + 1}. ${section.label}`,
-        link: section.link,
-      })),
-    },
+    courseDirectory(doc),
     {
       text: "资料目录",
       items: library.map((group) => ({

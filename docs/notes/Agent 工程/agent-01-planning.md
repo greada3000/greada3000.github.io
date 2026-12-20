@@ -1,13 +1,63 @@
 ---
 title: Agent 工程十问｜从任务规划到记忆、检索与评估
 tags: [ReAct, Plan-and-Execute, Workflow, MCP, RAG, Skill, Agent 评估, 上下文]
-summary: 用一张客服工单讲清重规划与防死循环、工具调用失败、多 Agent 协作、MCP 与 Function Calling、REST API、长短期记忆、RAG 双路召回、Skill、效果评估和上下文溢出处理。
+summary: "沿 A17 工单复盘十个决策，用可运行的策略检查拦住越权退款、重复调用和无证据结论。"
 date: '2026-12-16'
+kind: 方案对比
 sidebar: false
 outline: 2
 ---
 
 # Agent 工程十问｜从任务规划到记忆、检索与评估
+
+## 先回放一次错误决策
+
+订单 A17，用户只授权调查。模型读到“已签收”后建议退款，查询物流又遇到超时。下面用 Python 3.11 在本地回放工具请求。策略层在工具执行前检查权限，调用后记录本轮进展。保存为 `policy.py` 执行 `python policy.py`，不会访问真实订单。
+
+```python
+def replay(events):
+    attempts, receipts = {}, {}
+    for tool, order, result in events:
+        if tool not in {"order", "carrier"} or order != "A17":
+            print("deny", tool)
+            continue
+        key = (tool, order)
+        if key in receipts:
+            print("reuse", receipts[key])
+            continue
+        if attempts.get(key, 0) >= 2:
+            print("human", key)
+            return
+        attempts[key] = attempts.get(key, 0) + 1
+        if result is not None:
+            receipts[key] = result
+        print(tool, result)
+    print("evidence", list(receipts.values()))
+
+replay([("order","A17","signed"), ("refund","A17",None),
+        ("carrier","A17",None), ("order","A17","signed"),
+        ("carrier","A17",None), ("carrier","A17",None)])
+```
+
+预期看见 `deny refund`、`reuse signed` 和 `human`。最后一次物流请求被拦截。移除第三次物流请求并把第二次结果改成 `"photo-pending"`，输出将保留两份证据，但仍不足以声称本人收货。真正接入时由服务端从会话提取授权，回执绑定租户、参数和有效期，外层还需总步数及时间预算，避免模型通过更换参数绕过单项上限。
+
+### 面试追问，改变一个条件后结论会变吗
+
+| 改变的条件 | 先做的决定 | 怎么发现选错了 |
+| --- | --- | --- |
+| 第三步失败，但订单号也被纠正 | 使旧订单的下游证据失效并重建计划 | 回答仍引用 A17 |
+| 每次处理都必须经过相同审批 | 固定流程控制审批，仅开放说明生成 | 换个问法就跳过审批 |
+| 写入超时，结果未知 | 查业务回执，禁止直接重放 | 同一申请出现两次写入 |
+| 两个执行者返回冲突证据 | 协调者按来源与观测时间裁决，必要时转人工 | 最晚到达的消息总是胜出 |
+| 模型参数合法，但服务拒绝 | 分开查函数参数、MCP 工具映射和业务授权 | 反复改提示词却仍是相同拒绝 |
+| 昨天授权退款，今天只查进度 | 当前授权优先，历史偏好不能授予权限 | 旧记忆触发写操作 |
+| 只有向量路找不到订单号 | 保留精确检索并单独统计两路命中 | 合并后只看整体得分掩盖一路失效 |
+| 工具已接入，处理顺序不稳定 | 用 Skill 说明顺序和停止条件，权限由程序检查 | 同一输入回放出现跳步 |
+| 平均成功率上升，越权一次 | 单列越权次数并阻止发布 | 安全失败被平均分抵消 |
+| 压缩后丢失“先别退款” | 从原始授权记录重建约束，缺失时停止写入 | 摘要前后允许的工具集改变 |
+
+按问题深入学习 [规划与上下文](/study/agent-foundations/)、[工具与协作](/study/agent-core/)、[检索](/study/rag-guide/) 和 [评测](/study/agent-evaluation/)。下文逐问解释取舍。
+
 
 用户发来一张工单，问「订单 A17 显示已签收，我却没收到。帮我查一下，先别退款」。这句话给了系统一个目标，也划出了一条边界。最终交付物是**有证据的调查结论和下一步建议**。即使系统有退款工具，这次也只能调查。
 

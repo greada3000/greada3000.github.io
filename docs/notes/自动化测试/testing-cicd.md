@@ -1,14 +1,50 @@
 ---
 title: "自动化测试与 CI/CD：从“能运行”到“可以交付”"
 tags: ["测试","CI/CD"]
-summary: 组织测试，设置流水线检查并验证交付制品。
+summary: "从失败步骤、测试报告和生成数据定位偶发红灯，用构造式生成保留断言与健康检查。"
 date: "2026-12-19"
+kind: 实践经验
 sidebar: false
 outline: 2
 sourceFile: 03-自动化测试与CICD.md
 ---
 
 # 自动化测试与 CI/CD：从“能运行”到“可以交付”
+
+## 为什么本地偶尔通过，流水线却经常失败
+
+先保存失败提交、运行环境、首个失败步骤、完整异常、测试名称与复现输入。重跑成功只能证明出现了两种结果。以属性测试为例，生成数据太慢可能发生在业务代码调用之前，给业务请求加超时不会解决它。
+
+| 第一个异常 | 如何缩小范围 | 验收条件 |
+| --- | --- | --- |
+| 收集到 0 条测试 | 对比工作目录、命名规则、筛选条件和报告条数 | 明确包含目标用例，故意破坏断言能使临时分支变红 |
+| 单独运行通过，整套失败 | 交换相邻测试顺序，检查共享库、时钟、缓存 | 单独、正序和逆序运行均独立 |
+| 生成阶段过慢或过滤过多 | 统计候选中有效输入比例，分离生成和被测逻辑 | 保留原断言与健康检查，边界样本仍能触达 |
+| 测试通过，部署失败 | 比对构建制品与发布步骤的版本、权限和环境 | 从同一制品启动并完成健康请求 |
+
+### 把稀有条件直接写进生成器
+
+假设业务接受 0 到 1,000,000 的整分金额，且必须是 10,000 的倍数。均匀抽取再过滤，约一万次才会命中一次。先生成 0 到 100 的整数再乘 10,000，可以直接覆盖全部 101 个有效值。下例在装有 pytest 和 hypothesis 的独立 Python 环境中保存为 `test_amount.py`，执行 `python -m pytest -q test_amount.py`。
+
+```python
+from hypothesis import given, example, strategies as st
+
+amounts = st.integers(min_value=0, max_value=100).map(lambda n: n * 10000)
+
+@given(amounts)
+@example(0)
+@example(1_000_000)
+def test_split(amount):
+    base, extra = divmod(amount, 3)
+    parts = [base + int(i < extra) for i in range(3)]
+    assert sum(parts) == amount
+    assert max(parts) - min(parts) <= 1
+```
+
+预期一条测试通过。把 `i < extra` 临时改成 `i <= extra`，零金额会多分一分，第一条断言应失败。恢复后重复跑同一提交，记录生成耗时、总耗时、失败种类和有效样本范围。若原测试还验证负数、非整数或非法输入，为它们保留独立策略。改变生成方式前先证明取值集合未被缩窄，不能以关闭检查换取通过。
+
+框架级练习见 [Python 测试](/study/python-testing/) 和 [Java 测试](/study/java-testing/)。本站部署失败可直接查 [Actions 发布步骤](/notes/github-pages.html)。
+
 
 > 前置知识：Java、Maven、HTTP 与关系数据库。目标：为 TaskHub 或 StudyPilot 建立可重复的验证流程。
 

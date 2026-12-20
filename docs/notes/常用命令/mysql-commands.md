@@ -1,12 +1,47 @@
 ---
 title: MySQL 常用命令与查询练习
 tags: [MySQL, SQL, 数据库]
-summary: 从登录、建库建表到增删改查、函数、关联、事务、索引、备份恢复和常见报错。
+summary: "从连接、查表和执行计划快速定位常用 SQL，按主键、影响行数和回滚结果验证批量修改。"
 date: '2026-12-12'
+kind: 命令速查
 sidebar: false
 ---
 
 # MySQL 常用命令与查询练习
+
+## 按当前任务查 SQL
+
+| 任务 | 执行语句 | 输出怎样判断 |
+| --- | --- | --- |
+| 确认连接身份 | `SELECT @@hostname, DATABASE(), CURRENT_USER(), CONNECTION_ID();` | 库名为 NULL 说明尚未选库，连接号改变要重新检查临时表和事务 |
+| 检查表结构 | `SHOW CREATE TABLE demo_task_session;` | 核对引擎、主键、索引顺序和约束 |
+| 预计扫描多少行 | `EXPLAIN SELECT id FROM demo_task_session WHERE owner_id=7;` | key 表示选择的索引，rows 是估算，小表全扫未必异常 |
+| 查当前连接活动 | `SHOW FULL PROCESSLIST;` | 看 Time、State 和 Info，权限影响可见范围，分享前隐藏参数 |
+| 更新前核对目标 | `SELECT id,state FROM demo_task_session WHERE owner_id=7 ORDER BY id;` | 先认准主键集合，不能只看总数 |
+
+[建立练习数据](#建立最小数据集) · [关联查询](#关联查询与空值) · [事务撤回](#练习安全地修改和撤回) · [性能原理](/study/mysql-engine/)
+
+### 想关掉一条任务，却匹配了两条
+
+在下文刚建立三条记录的临时表上执行，确保同一会话没有其他未完成事务。用户 7 有两条任务，但只有 1 号处于 OPEN。用主键、归属和旧状态一起限制修改。
+
+```sql
+START TRANSACTION;
+SELECT id, state FROM demo_task_session WHERE owner_id=7 ORDER BY id;
+UPDATE demo_task_session SET state='DONE'
+WHERE id=1 AND owner_id=7 AND state='OPEN';
+SELECT ROW_COUNT() AS changed;
+SELECT id,state FROM demo_task_session WHERE owner_id=7 ORDER BY id;
+ROLLBACK;
+SELECT id,state FROM demo_task_session WHERE owner_id=7 ORDER BY id;
+```
+
+预期 changed 为 1，事务内两条都是 DONE，回滚后 1 号恢复 OPEN。`ROW_COUNT()` 紧跟 UPDATE 读取。若为 0，先查记录是否已被处理或目标不属于该用户，不要直接去掉条件重试。
+
+::: warning 回滚有边界
+仅在支持事务的表和未提交的事务中依赖回滚。许多 DDL 会隐式提交，TRUNCATE 不能用这套方法撤回。真实批量变更还要核对恢复点、锁范围和分批方案，先在副本验证恢复。
+:::
+
 
 示例使用 MySQL 8。先在本地练习库准备环境，再用同一个连接完成临时表练习。最后的持久表、备份和清理是独立选做步骤。
 

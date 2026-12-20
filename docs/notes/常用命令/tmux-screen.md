@@ -1,12 +1,45 @@
 ---
 title: tmux 与 GNU Screen 常用命令
 tags: [Linux, tmux, screen, SSH]
-summary: 用计时任务练习 SSH 断线重连，掌握会话管理、窗口切换、分屏和历史回看，文末附快捷键对照表。
+summary: "按断线重连、共享查看与会话冲突选择 tmux 或 Screen，确认任务是否仍在运行。"
 date: '2026-12-12'
+kind: 命令速查
 sidebar: false
 ---
 
 # tmux 与 GNU Screen 常用命令
+
+## SSH 断了，先确认会话还在不在
+
+重新登录后先执行 `hostname` 和 `whoami`，确认是同一台机器和同一用户。下面的 work 是会话名，Screen 的 1234.work 是示例完整标识。
+
+| 操作 | tmux | GNU Screen |
+| --- | --- | --- |
+| 列出现有会话 | `tmux ls` | `screen -ls` |
+| 接回已分离会话 | `tmux attach -t work` | `screen -r 1234.work` |
+| 已有人连接 | `tmux attach -r -t work` 只读观察 | 经对方同意后 `screen -x 1234.work`，可能共享输入 |
+| 离开并保留任务 | 先 Ctrl+B，再 d | 先 Ctrl+A，再 d |
+
+### 演练一次可验证的断线
+
+在 Linux 练习机确认没有同名会话后执行 `tmux new -s keep-demo`，在新窗口运行下面的命令。看到第一行后分离，等待几秒再用 `tmux attach -t keep-demo` 接回。
+
+```bash
+for i in 1 2 3 4 5; do
+  printf 'step %s ' "$i"
+  date +%T
+  sleep 2
+done
+```
+
+应能看到分离期间的时间戳，任务结束后仍能看到 shell 提示符。对照组可在 `screen -S keep-demo` 内运行相同循环。若会话存在但程序早已退出，查程序自己的退出日志。若列表为空，核对机器、用户、套接字、主机是否重启及注销清理策略。新建同名会话无法恢复原进程。
+
+::: warning 分离与结束不同
+关闭最后一个 shell 或销毁会话可能中断任务。先保存结果并确认没有其他使用者。需要跨重启自动恢复的作业应使用服务管理器和持久化检查点，参见 [Linux 服务管理](/notes/os-linux.html)。
+:::
+
+[tmux 操作](#一、tmux) · [Screen 操作](#二、gnu-screen) · [快捷键对照](#三、命令和快捷键对照表)
+
 
 通过 SSH 登录服务器，准备运行一个耗时任务时，先在**远程服务器上**创建会话，再在会话中启动任务。离开时用「分离」保留会话。下次用同一账号登录同一台机器，就能重新连接，查看任务输出。
 

@@ -1,12 +1,45 @@
 ---
 title: IntelliJ IDEA 常用配置
 tags: [Java, IDEA, Maven]
-summary: 按项目 SDK、导入器、运行环境和代码风格逐项核验。
+summary: "命令行通过，IDEA 却启动失败或断点不生效时，逐项对照运行目录、模块、JDK 与参数。"
 date: '2026-12-12'
+kind: 实践经验
 sidebar: false
 ---
 
 # IntelliJ IDEA 常用配置
+
+## 同一份代码，为什么只有绿色运行按钮失败
+
+先在能复现的分支保留原运行配置，复制一份专门排查。以读取相对路径 `conf/demo.txt` 为例，在临时目录创建该文件，放入任意文字。用这个目录作为项目，在 Java 源码目录保存 `Probe.java`，JDK 17 及以上可运行。
+
+```java
+import java.nio.file.*;
+import java.util.Arrays;
+
+public class Probe {
+    public static void main(String[] args) {
+        Path p = Path.of("conf/demo.txt").toAbsolutePath();
+        System.out.println(System.getProperty("mode"));
+        System.out.println(Arrays.toString(args));
+        System.out.println(p + " readable=" + Files.isReadable(p));
+    }
+}
+```
+
+在项目根目录执行 `java -Dmode=dev src/Probe.java check`，按实际源码位置调整路径。预期依次为 `dev`、`[check]`、以 `readable=true` 结尾的绝对路径。在 IDEA 创建 Application，选择 Probe 所属模块，VM options 填 `-Dmode=dev`，Program arguments 填 `check`。每次只改变一个条件。
+
+| 实际输出 | 差异怎样产生 | 修改后复验 |
+| --- | --- | --- |
+| `null` 和 `[-Dmode=dev, check]` | JVM 已开始执行 main，后面的内容全部进入 args | 将系统属性移回 VM options，参数列表只剩 check |
+| 路径多了一层模块名 | 相对路径从运行目录解析 | Working directory 指到含 conf 的目录，核对完整路径 |
+| 主类找不到，没有任何输出 | 模块的编译输出未进入本次 classpath | 核对源码根、包名和模块，再构建目标模块 |
+| 终端 Maven 能通过，编辑器仍标红 | 导入阶段读取了不同的模型或 profile | 对照 [Maven 配置](/notes/maven-config.html)，重新加载并运行相同测试 |
+
+### 断点跳过时看哪一层
+
+在 `Files.isReadable` 所在行下断点，使用 Debug 启动同一配置。先看是否静音了全部断点、当前进程是否跑到 main。能停在入口却跳过目标行，检查条件断点和分支输入。行号与源码不符时，在调试窗口求值 `Probe.class.getProtectionDomain().getCodeSource().getLocation()` 查看实际加载目录，若来自旧 jar，调整模块依赖后重建。验收时切换一次错误目录再切回，确认能稳定获得 false 和 true。
+
 
 目标是让同一份代码从 IDEA 和终端启动时使用一致的工具链。以下以 Maven 项目为例。不同版本菜单名称会有差异，可以在设置窗口搜索粗体关键词。
 

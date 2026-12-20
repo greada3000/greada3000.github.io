@@ -27,20 +27,22 @@ pnpm run dev --port 5173
 
 ## 内容与阅读功能
 
-当前共 55 份学习文档，按以下主题组织：
+当前共 86 份学习文档和 35 篇笔记。课程按以下主题组织。
 
 初次访问可先选择[推荐学习顺序](https://greada3000.github.io/atlas.html)。方向、阶段与学习目标维护在 [learningPaths.js](docs/.vitepress/theme/learningPaths.js)，课程通过稳定的 slug 引用，分类仍由目录决定。
 
 | 分类 | 主要内容 |
 |---|---|
-| Agent 与项目实践 | Agent 基础、RAG、框架、工具与协作、工程化、模型部署与推理优化、StudyPilot 设计与开发教学 |
+| 计算机基础 | 数据结构与算法、操作系统、计算机网络 |
+| 前端开发 | JavaScript、TypeScript、Vue 3、React 19、接口联调与组件测试 |
+| Agent 与项目实践 | Transformer、LoRA、GraphRAG、多模态、网关、权限、沙箱与运维、Agent 基础、RAG、框架、工具与协作、工程化、模型部署与推理优化、StudyPilot 设计与开发教学 |
 | 自动化测试 | CI/CD、Java 与 Python 自动化测试、AI Agent 与 RAG 评测实战 |
-| Java 基础与工程 | Java 基础、工程工具、JVM、并发、NIO、设计模式、反射与代理、Netty、性能调优、TaskHub |
-| Spring 与 Web 开发 | Spring、Spring Boot、MVC、认证、Spring Security、WebFlux、WebSocket 与 SSE |
-| 数据库与中间件 | SQL、MyBatis、Redis、消息队列、PostgreSQL 与 pgvector、MySQL 内核、Elasticsearch |
-| 开发与部署 | Bash、Docker、Prometheus 与 Grafana |
+| Java 基础与工程 | Java 基础、集合、Stream、IO、Java 21、工程工具、JVM、并发、NIO、设计模式、反射与代理、Netty、性能调优、TaskHub |
+| Spring 与 Web 开发 | Spring 事务、Starter、Cloud Alibaba、Gateway、OpenFeign、Sentinel、MVC、认证、Spring Security、WebFlux、WebSocket 与 SSE |
+| 数据库与中间件 | 建模、SQL、MyBatis 与 MyBatis-Plus、Redis、Kafka、RabbitMQ、PostgreSQL 与 pgvector、MySQL 内核、Elasticsearch |
+| 开发与部署 | Bash、Docker、Nginx、Kubernetes、Prometheus 与 Grafana |
 | 编程语言入门 | Go、Rust、C++ 与 Python，涵盖语言基础、并发和工程实践 |
-| Python 与 Web 开发 | Flask 路由、模板、接口、数据库、测试与多用户权限 |
+| Python 与 Web 开发 | FastAPI、SQLAlchemy、Alembic、Flask 路由、模板、接口、数据库、测试与多用户权限 |
 | 系统设计与分布式 | 架构、共识、锁与事务、并发、缓存、限流、RPC、容灾与七个案例 |
 
 进阶教程可从[后端与 Agent 项目学习路线](docs/notes/Agent%20工程/advanced-guide.md)开始，再结合 [TaskHub](study/Java%20基础与工程/TaskHub项目需求说明书.md) 或 [StudyPilot](study/Agent%20与项目实践/StudyPilot智能学习Agent项目设计与实施计划.md) 完成项目。

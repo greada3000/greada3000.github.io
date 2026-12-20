@@ -7,6 +7,8 @@ const tag=ref('全部'), query=ref('')
 const categories=[...new Set(data.map(p=>p.category))]
 const category=ref('全部')
 const tags=[...new Set(data.flatMap(p=>p.tags))].filter(t=>!categories.includes(t))
+const kind = ref('全部')
+const kinds = [...new Set(data.map(p => p.kind))].sort()
 const picker = ref(null)
 const trigger = ref(null)
 const open = ref(false)
@@ -20,9 +22,36 @@ function closePicker(restoreFocus = false) {
 function clickOutside(event) {
   if (open.value && !picker.value?.contains(event.target)) closePicker()
 }
-const filtered=computed(()=>data.filter(p=>(category.value==='全部'||category.value===p.category) &&
-  (tag.value==='全部'||p.tags.includes(tag.value)) &&
-  [p.title,p.category,p.summary,...p.tags].join(' ').toLowerCase().includes(query.value.toLowerCase())))
+const term = computed(() => query.value.replace(/\s+/g, ' ').toLowerCase())
+function excerpt(text, at) {
+  const start = Math.max(0, at - 26)
+  const end = at + term.value.length
+  return {
+    before: (start ? '…' : '') + text.slice(start, at),
+    match: text.slice(at, end),
+    after: text.slice(end, end + 52) + (text.length > end + 52 ? '…' : '')
+  }
+}
+const filtered = computed(() => data.flatMap(p => {
+  if ((category.value !== '全部' && category.value !== p.category) ||
+      (kind.value !== '全部' && kind.value !== p.kind) ||
+      (tag.value !== '全部' && !p.tags.includes(tag.value))) return []
+  if (!term.value) return [p]
+  const hits = []
+  for (const { hash, heading, body } of p.passages) {
+    const at = body.toLowerCase().indexOf(term.value)
+    if (at >= 0) hits.push({ ...p, url: p.url + hash, heading, ...excerpt(body, at) })
+  }
+  if (hits.length) return hits
+  const meta = [p.title, p.category, p.kind, ...p.tags, p.summary].join(' · ')
+  const at = meta.toLowerCase().indexOf(term.value)
+  return at < 0 ? [] : [{ ...p, ...excerpt(meta, at) }]
+}))
+function clearFilters() {
+  query.value = ''
+  category.value = kind.value = tag.value = '全部'
+  closePicker()
+}
 const sections=computed(()=>categories.map(name=>({
   name,
   id: 'category-' + name.replace(/[^\p{L}\p{N}-]/gu, c => '_' + c.codePointAt(0).toString(16) + '_'),
@@ -56,9 +85,9 @@ watch(sections, refreshOutline, { flush: 'post' })
 <template>
 <div class="studio">
   <div class="search-row">
-    <input type="search" v-model.trim="query" placeholder="查找笔记" aria-label="查找笔记"/>
+    <input type="search" v-model.trim="query" placeholder="搜索正文、命令或错误信息" aria-label="查找笔记"/>
     <button v-if="!wide" aria-controls="note-filters" :aria-expanded="expanded" @click="expanded=!expanded">
-      {{ expanded ? '收起' : '筛选' }}{{ category!=='全部'||tag!=='全部' ? ' ●' : '' }}
+      {{ expanded ? '收起' : '筛选' }}{{ category!=='全部'||tag!=='全部'||kind!=='全部' ? ' ●' : '' }}
     </button>
   </div>
   <Teleport to="#notes-filter-slot" :disabled="!wide">
@@ -66,6 +95,10 @@ watch(sections, refreshOutline, { flush: 'post' })
       <strong>笔记分类</strong>
       <div class="row">
         <button v-for="c in ['全部',...categories]" :key="c" :aria-pressed="category===c" @click="category=c;tag='全部'">{{c}}</button>
+      </div>
+      <strong>内容类型</strong>
+      <div class="row" role="group" aria-label="内容类型">
+        <button v-for="k in ['全部', ...kinds]" :key="k" :aria-pressed="kind===k" @click="kind=k">{{ k }}</button>
       </div>
       <div ref="picker" class="picker" @keydown.esc="closePicker(true)"
            @focusout="event => { if (event.relatedTarget && !picker.contains(event.relatedTarget)) closePicker() }">
@@ -88,14 +121,18 @@ watch(sections, refreshOutline, { flush: 'post' })
       </div>
     </section>
   </Teleport>
-  <small v-if="!filtered.length">没有匹配的笔记，试试其他关键词或标签。</small>
+  <div v-if="term || category!=='全部' || kind!=='全部' || tag!=='全部'" class="results">
+    <span role="status">{{ filtered.length ? (term ? filtered.length + ' 条匹配结果' : filtered.length + ' 篇笔记') : '没有匹配结果，试试减少筛选条件' }}</span>
+    <button @click="clearFilters">清空筛选</button>
+  </div>
   <template v-for="group in sections" :key="group.name">
     <h2 :id="group.id" tabindex="-1">{{group.name}}<span class="ignore-header"> · {{group.items.length}}</span></h2>
     <div class="cards">
       <a v-for="p in group.items" :key="p.url" :href="withBase(p.url)" :data-category="p.category" :data-date="p.date">
-        <small>{{p.tags.join(' · ')}}</small>
+        <small><b>{{p.kind}}</b> · {{p.tags.join(' · ')}}</small>
         <h3>{{p.title}}</h3>
-        <small>{{p.summary}}</small>
+        <small v-if="term" class="hit"><strong v-if="p.heading">{{p.heading}}</strong>{{p.before}}<mark>{{p.match}}</mark>{{p.after}}</small>
+        <small v-else>{{p.summary}}</small>
       </a>
     </div>
   </template>
@@ -127,4 +164,10 @@ watch(sections, refreshOutline, { flush: 'post' })
 .cards h3,.cards small:last-child{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
 .cards h3{font-weight:600;font-size:17px;line-height:24px;margin:6px 0}
 .cards small:last-child{margin-top:auto;line-height:20px}
+.results{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:14px;margin-top:12px;color:var(--vp-c-text-2)}
+.results button,.cards b{color:var(--vp-c-brand-1)}
+.cards a:has(.hit){height:auto;min-height:164px}
+.cards .hit:last-child{display:block;margin-top:8px;overflow-wrap:anywhere}
+.hit strong{display:block;color:var(--vp-c-text-1);margin-bottom:4px}
+mark{background:var(--vp-c-yellow-soft);color:var(--vp-c-yellow-1);font-weight:700}
 </style>

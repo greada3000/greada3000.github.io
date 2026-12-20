@@ -3,6 +3,7 @@ title: "计算机网络与 HTTP：从一次请求到超时排查"
 tags: ["TCP","HTTP","DNS"]
 summary: 沿一次请求分析连接建立、缓存、重试与超时。
 date: "2026-12-19"
+kind: 原理解析
 sidebar: false
 outline: 2
 sourceFile: 01-计算机网络与HTTP.md

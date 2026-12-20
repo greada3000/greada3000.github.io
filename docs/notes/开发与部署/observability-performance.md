@@ -1,14 +1,43 @@
 ---
 title: "可观测性与性能分析：用证据回答“为什么慢”"
 tags: ["监控","Trace"]
-summary: 结合指标、日志和链路追踪定位慢请求。
+summary: "从成功率正常但 P95 突升的告警出发，核对直方图、版本流量和并行调用的关键路径。"
 date: "2026-12-19"
+kind: 故障排查
 sidebar: false
 outline: 2
 sourceFile: 05-可观测性与性能分析.md
 ---
 
 # 可观测性与性能分析：用证据回答“为什么慢”
+
+## 值班案例，成功率 99.9% 还要处理吗
+
+假设过去五分钟有 10,000 个请求，只有 10 个失败，但只有 8,900 个在 500 ms 内完成。若目标是至少 95% 不超过 500 ms，实际 89% 已低于目标。先确认统计对象是否包含失败、超时、探活和重试，再决定是否回退。
+
+以下查询假定经典直方图 `http_request_duration_seconds` 有 0.5 秒桶和 route、version 标签。将名称换成实际指标。分子统计耗时不超过阈值的请求速率，分母统计全部请求速率。
+
+```text
+sum by (route, version) (
+  rate(http_request_duration_seconds_bucket{le="0.5"}[5m])
+)
+/
+sum by (route, version) (
+  rate(http_request_duration_seconds_count[5m])
+)
+```
+
+先对每个实例求速率再求和，保留版本便于比较。若没有该桶，先查可用 le 值。无流量时分母为零，缺样本时也可能没有曲线。对照请求量和采集状态，不能把空值填成 100%。桶比例只回答延迟问题，要算“成功且足够快”，分子还需匹配成功状态。
+
+### 从曲线转到具体请求
+
+1. 同一路由对齐发布时刻和流量占比。若新版本只分到导出任务，按请求大小再分组，否则版本对比有偏差。
+2. 取慢样本和正常样本各一条。示例根请求 850 ms，前置校验 20 ms，之后检索和权限并行，分别 700、180 ms，两者都结束后组装 130 ms。总计 `20 + max(700,180) + 130 = 850`。优化权限 100 ms 对这次请求没有收益。
+3. 检索 700 ms 中若有 620 ms 在等连接，继续查 [持有连接的请求](/notes/slow-request.html)。若子调用只有 80 ms，先检查埋点是否遗漏线程池排队、序列化和网络。
+4. 小流量修复后，在相似负载比较慢请求占比、错误率、完成量和积压。若尾延迟下降但拒绝量上升，先查流量是否被丢弃。保留原始查询和时间范围供交接。
+
+[指标采集、告警规则与看板实验](/study/prometheus-grafana/)
+
 
 > 前置知识：HTTP、Linux、数据库与线程池。目标：能关联一次请求，定位主要等待，给出可复现的优化证据。
 
@@ -97,7 +126,7 @@ p95 表示约 95% 的观测值不超过该边界。100 次请求中有少量很�
 
 下面 PromQL 使用**示例指标名**，需要系统真实导出这些指标与标签后才能查询。不是所有 Java 库都使用相同名称。
 
-```promql
+```text
 sum(rate(http_requests_total{service="taskhub-api"}[5m]))
 ```
 
@@ -105,7 +134,7 @@ sum(rate(http_requests_total{service="taskhub-api"}[5m]))
 
 错误率示例将 5xx 视为该项服务错误；具体业务也可能有别的失败定义：
 
-```promql
+```text
 sum(rate(http_requests_total{service="taskhub-api",status=~"5.."}[5m]))
 /
 sum(rate(http_requests_total{service="taskhub-api"}[5m]))
@@ -117,7 +146,7 @@ sum(rate(http_requests_total{service="taskhub-api"}[5m]))
 
 经典直方图的每个桶记录“小于等于该边界”的累计次数，因此桶不是互斥的普通分组计数。假设 100 次样本中，80 次不超过 100ms，98 次不超过 500ms，那么 p95 落在相应区间，单靠桶不能知道精确值。
 
-```promql
+```text
 histogram_quantile(
   0.95,
   sum by (le) (

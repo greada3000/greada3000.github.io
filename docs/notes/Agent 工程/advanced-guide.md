@@ -1,14 +1,29 @@
 ---
 title: "后端与 Agent 项目学习路线"
 tags: ["Agent","项目规划"]
-summary: 按项目任务选择基础知识、系统课程和验收练习。
+summary: "用十周验收表组织 TaskHub 或 StudyPilot 的演示、故障演练和复盘，按缺失证据回查课程。"
 date: "2026-12-19"
+kind: 实践经验
 sidebar: false
 outline: 2
 sourceFile: 后端与Agent进阶学习路线.md
 ---
 
 # 后端与 Agent 项目学习路线
+
+## 项目做到哪一步，可以进入下一阶段
+
+选课时看 [推荐学习顺序](/atlas.html)。已经有项目或设计稿时，选下面的一条验收线，每次只补一项缺失的证据。StudyPilot 可以用状态表和请求样本推演，不要求另建项目。
+
+| 验收点 | TaskHub | StudyPilot | 失败时回查 |
+| --- | --- | --- | --- |
+| 正常路径 | 创建任务再按 ID 查询 | 导入文档再回答带出处的问题 | [HTTP 请求链](/notes/networking-http.html) |
+| 权限边界 | 换用户读取同一任务应拒绝 | 换用户后检索不得返回原文片段 | [访问控制](/study/spring-security/) |
+| 结果未知 | 创建成功但响应丢失，同键重试 | 工具成功后进程中断，恢复先查回执 | [恢复与可靠性](/study/agent-engineering/) |
+| 性能退化 | 模拟连接池排队 | 分别测排队、首段和生成总时长 | [观测记录](/notes/observability-performance.html) |
+
+每次保存一行记录。例如“版本 v2，用户 B，读取 A 的任务 42，预期拒绝，实际返回标题，证据为脱敏响应，修复归属校验后重测 B 被拒绝且 A 仍可读”。只有一个拒绝样本无法排除接口全坏，所以每条负例都配一条成功对照。课堂推演、模拟响应与真实服务实测分栏记录，答辩时能说清哪些结论仍需验证。
+
 
 > 编写日期：2026-12-09。适合已经接触 Java、Spring Boot、SQL、Redis 和 Docker，希望补齐基础与工程能力的学习者。
 > 下表按学习任务串联各分类。初学者可以从 [推荐学习顺序](/atlas.html) 选择方向，再回到这里规划项目。
@@ -39,6 +54,12 @@ sourceFile: 后端与Agent进阶学习路线.md
 - 网络 Buffer/Selector：在理解本套网络篇之后进入 [NIO 教程](/study/java-nio/)。
 - 容器命令与镜像构建：配合 [Docker 教程](/study/docker/)。
 - 项目验收以 [TaskHub 项目书](/study/taskhub/) 或 [StudyPilot 项目书](/study/studypilot/) 为准。
+
+### 按缺少的验收证据补课
+
+- 接口契约还没定好时，用 [FastAPI](/study/fastapi-guide/) 跑通错误输入，再用 [Vue 3](/study/vue-guide/) 或 [React 19](/study/react-guide/) 实现同一份清单，验证创建、翻页与旧请求取消。
+- 跨服务调用时，用 [流量治理](/study/cloud-traffic/) 和 [Kubernetes](/study/kubernetes/) 区分路由失配、实例未就绪和业务超时。
+- Agent 项目答辩前，先在 [权限实验](/study/agent-permissions/) 验证拒绝路径，再用 [运行恢复实验](/study/agent-ops/) 模拟迟到写入。
 
 ## 3. 统一实验约定 {#3-统一实验约定}
 
@@ -121,12 +142,10 @@ sourceFile: 后端与Agent进阶学习路线.md
 
 遇到跨篇主题时按职责阅读：网络篇解释超时现象，Nginx 篇解释入口参数，设计篇解释结果未知与重试协议，前端篇解释等待和取消的用户状态。这样可以把同一个现象串成完整链路。
 
-## 8. 本轮整理与验证范围 {#8-本轮整理与验证范围}
+## 8. 答辩前做一次恢复演示 {#8-本轮整理与验证范围}
 
-本路线串联学习页课程和专题笔记。已检查 Markdown 解析、代码围栏、相对文件链接、Python 语法及 JSON 示例；已编译并运行四份 Java 程序，运行 Python 基础、引用与生成器、异步、HTTP 与本机负载实验，并验证 JavaScript 请求封装和 Vue 模拟请求行为。Vue 示例已通过脚本、模板及样式编译检查。PromQL 片段使用示例指标名，尚未连接真实指标后端执行。
+准备两份相同业务输入。第一份正常执行，记录订单或任务号、耗时和最终状态。第二份只改变一个条件，例如让客户端在提交后断开。重新连接，按业务号查状态，核对写入次数、结果内容和日志关联。若只能证明页面恢复，尚不能证明后台没有重复执行。
 
-学完系统设计基础后可继续阅读 [系统设计与分布式系列](/study/architecture/)，Python 路线可从 [语言入门](/study/python-guide/) 过渡到 [Flask 实战](/study/flask-guide/)。
+把验收分成三栏。静态检查记录配置与语法，模拟实验记录输入和预期，真实联调附环境、版本、时间和脱敏日志。PromQL 需要实际指标，FastAPI、Nginx、systemd、数据库、Actions 和模型调用都要在相应环境单独验证。缺少环境时标记待验证。
 
-FastAPI 示例尚未在安装框架依赖的环境中运行；Nginx、systemd、真实数据库及 GitHub Actions 示例需要在对应环境验证。本轮没有部署这些服务，也没有运行真实模型调用。教程中的片段需要按各篇说明接入实际项目，不能把语法检查等同于端到端验收。
-
-系统课程在[学习页](/roadmap.html)分段阅读，专题笔记在[笔记](/notes.html)按分类查阅。
+需要补基础时看 [系统设计与分布式系列](/study/architecture/) 或从 [Python](/study/python-guide/) 过渡到 [Flask 实战](/study/flask-guide/)。项目推演可对照 [StudyPilot 实战](/study/studypilot-lab/)。

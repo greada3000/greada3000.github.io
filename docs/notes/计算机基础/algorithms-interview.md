@@ -3,6 +3,7 @@ title: "数据结构、算法与面试贯通：从推导到工程解释"
 tags: ["算法","面试"]
 summary: 从复杂度推导到 Top K，练习解释数据结构的取舍。
 date: "2026-12-19"
+kind: 面试总结
 sidebar: false
 outline: 2
 sourceFile: 09-数据结构算法与面试贯通.md

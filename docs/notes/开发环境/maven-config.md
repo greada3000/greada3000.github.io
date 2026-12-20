@@ -1,12 +1,44 @@
 ---
 title: Maven 配置与依赖排查
 tags: [Java, Maven, 构建]
-summary: 分清 settings.xml、pom.xml 和 Wrapper 的职责，定位仓库与依赖冲突。
+summary: "通过依赖树还原 NoSuchMethodError，区分版本仲裁、打包遗漏、镜像认证与本地缓存问题。"
 date: '2026-12-12'
+kind: 故障排查
 sidebar: false
 ---
 
 # Maven 配置与依赖排查
+
+## 编译通过，运行却报 NoSuchMethodError
+
+假设客户端 sdk 在编译时调用 `codec.encode(String, int)`，部署后才发现该方法不存在。JVM 在解析方法引用时会同时核对所属类、方法名和签名。类可以成功加载，方法仍可能解析失败。先在出错模块的目录执行，示例坐标换成异常中类所属的实际依赖。
+
+```bash
+mvn dependency:tree -Dverbose "-Dincludes=demo:codec"
+mvn help:active-profiles
+mvn help:effective-pom -Doutput=effective-pom.xml
+```
+
+下面是简化示意。`includes` 将输出聚焦到同一个构件，父节点揭示引入者。
+
+```text
+app
++- demo:codec:jar:1.4:compile
+\- demo:sdk:jar:3.0:compile
+   \- (demo:codec:jar:2.1:compile - omitted for conflict with 1.4)
+```
+
+直接依赖路径更短，最终用 1.4。若同深度且未管理版本，声明顺序也会影响选择。先查生效 POM 中直接声明、父 POM 和导入的 BOM，避免只修改一个被覆盖的属性。[Maven 版本仲裁说明](https://maven.apache.org/guides/introduction/introduction-to-dependency-mechanism.html)
+
+1. 先核实 2.1 是否保留应用原有 API。兼容时修正直接版本，或让直接依赖省略版本，由父工程的 dependencyManagement 统一管理。管理版本本身不会引入依赖。
+2. 如果旧模块只能使用 1.4，寻找兼容的 sdk 版本，或隔离模块。仅排除 1.4 可能让另一个调用者失败。保留修改前的 POM 和依赖树。
+3. 执行 `mvn clean verify` 前确认 target 里没有手工保存的文件。再次检查依赖树，给新旧两条调用各跑一次集成测试。多模块项目从根目录执行 `mvn -pl :app -am verify`，替换 app 为目标 artifactId。
+4. 若树中只有 2.1 仍报错，在测试环境用 `java -Xlog:class+load=info -jar app.jar`（JDK 17，可执行 jar）查实际类来源，检查启动脚本、挂载目录与运行镜像。若缺少整个类，查 runtime 范围和打包内容。生效 POM 可能包含内部信息，检查后移出项目，勿提交。
+
+### 为什么换镜像以后还是失败
+
+先按日志里的仓库 id 和 URL 判断请求到了哪里。镜像替换原仓库后，凭据要匹配实际访问的 server id。401 先看身份，403 还要看路径授权。若提示失败结果已缓存，先确认目标版本真的已发布，再用 `mvn -U verify` 复查。怀疑缓存损坏时可用 `mvn "-Dmaven.repo.local=./target/test-repo" verify` 隔离验证，预留下载时间和空间。新旧仓库都失败就回到仓库策略和网络，避免删除全局缓存。
+
 
 一个项目在同事电脑上能构建，换台机器就失败。先在含有 `pom.xml` 的目录执行 `mvn -v`，记录 Maven 路径、Java 版本和 Java home。如果仓库含有 Wrapper，Windows 用 `.\mvnw.cmd -v`，Linux 用 `./mvnw -v`。后文的 mvn 也可换成项目 Wrapper。
 

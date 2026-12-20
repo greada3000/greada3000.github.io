@@ -2,6 +2,7 @@
 import { ref, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { useData } from 'vitepress'
 import { books, load, save } from './reading'
+import StageGuide from './StageGuide.vue'
 import Annotations from './Annotations.vue'
 
 const { frontmatter } = useData()
@@ -151,6 +152,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
+  <StageGuide :book="book" :segment="segment" />
   <Annotations :link="part.link" />
   <div class="reader-bar" :style="{ width: percent + '%' }" />
   <div class="reader-dock">

@@ -1,14 +1,50 @@
 ---
 title: "前端基础与 Vue：从页面结构到可靠的后端交互"
 tags: ["Vue","TypeScript"]
-summary: 处理页面状态、接口错误和异步请求的先后顺序。
+summary: "用可控的响应顺序复现搜索结果回退、旧错误覆盖和 loading 提前消失，再检查 Vue 组件状态。"
 date: "2026-12-19"
+kind: 实践经验
 sidebar: false
 outline: 2
 sourceFile: 08-前端基础与Vue.md
 ---
 
 # 前端基础与 Vue：从页面结构到可靠的后端交互
+
+## 先复现搜索框里是 B，列表却显示 A
+
+用户快速输入两个词，B 先返回，随后 A 才结束。若两个请求都能写入同一个响应式变量，Vue 会渲染最后一次写入的值。即使结果受保护，旧请求的 catch 和 finally 仍可能弹出过期错误、清掉新请求的加载状态。
+
+把以下代码粘到浏览器控制台或保存为 `race.mjs` 用 Node 22 运行。手动决定完成顺序，比依赖网速更容易复验。
+
+```js
+let seq = 0
+const state = { text: '', loading: false, error: '' }
+async function search(pending) {
+  const id = ++seq
+  state.loading = true
+  state.error = ''
+  try {
+    const value = await pending
+    if (id === seq) state.text = value
+  } catch (e) {
+    if (id === seq) state.error = e.message
+  } finally {
+    if (id === seq) state.loading = false
+  }
+}
+let resolveA
+const a = search(new Promise(resolve => { resolveA = resolve }))
+await search(Promise.resolve('B'))
+resolveA('A')
+await a
+console.log(JSON.stringify(state))
+```
+
+预期 text 为 B、loading 为 false、error 为空。只移除写 text 的判断再跑就会得到 A。继续将旧请求换成 reject 并让它在 B 等待时失败，此时 loading 应保持 true，错误区仍为空。接到 Vue 时把序号放在组件实例内，卸载时使序号失效，配合 AbortController 释放网络资源。不同列表要有独立序号。
+
+**边界**　在创建订单或启动 Agent 时，忽略迟到的响应无法撤回服务端的写入。超时先按请求号查询状态，参考 [重复提交的处理](/notes/system-design-distributed.html)。若后端响应正常但首段内容迟迟未显示，转到 [SSE 断线与恢复](/study/realtime/)。
+
 
 > 目标：为 TaskHub/StudyPilot 做一个能加载、失败、取消和恢复的界面。先掌握 HTML、CSS、JavaScript，再引入 Vue 组件。
 

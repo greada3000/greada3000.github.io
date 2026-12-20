@@ -1,14 +1,58 @@
 ---
 title: "Python 与 Agent 后端：语言基础、异步与 FastAPI 实战"
 tags: ["Python","FastAPI"]
-summary: 用异步请求和 FastAPI 串起 Agent 接口与持久化。
+summary: "复现异步流超时与提前退出，检查生成器释放、阻塞调用和 FastAPI 后台任务的生命周期。"
 date: "2026-12-19"
+kind: 实践经验
 sidebar: false
 outline: 2
 sourceFile: 07-Python与Agent后端.md
 ---
 
 # Python 与 Agent 后端：语言基础、异步与 FastAPI 实战
+
+## 界面已停止，为什么后端还在生成
+
+先按同一个 run_id 对齐三个时间点，浏览器停止接收、服务端退出响应迭代、上游确认停止。它们可能相隔很久。客户端断开只描述下游状态，独立队列里的推理任务仍可能在运行。
+
+在 Python 3.11+ 保存 `stream_probe.py` 并运行 `python stream_probe.py`。用事件模拟永远没有到来的下一块数据，避免依赖真实模型速度。
+
+```python
+import asyncio
+from contextlib import aclosing
+
+async def tokens():
+    try:
+        yield "first"
+        await asyncio.Event().wait()
+    finally:
+        print("release upstream")
+
+async def consume(stop):
+    try:
+        async with asyncio.timeout(0.2):
+            async with aclosing(tokens()) as stream:
+                async for part in stream:
+                    print(part)
+                    if stop:
+                        break
+    except TimeoutError:
+        print("deadline")
+
+asyncio.run(consume(True))
+asyncio.run(consume(False))
+```
+
+第一轮打印 first 和 release，`aclosing` 在 break 后显式关闭异步生成器。第二轮先释放再打印 deadline，超时在上下文外转换成 TimeoutError。把 `await` 换成耗时的同步调用会阻塞事件循环，取消也要等控制权归还。真实连接需要在 finally 中关闭客户端响应，外部取消应继续向上传递。[asyncio 超时与取消](https://docs.python.org/3/library/asyncio-task.html)
+
+| 观察到的差异 | 检查点 | 验证 |
+| --- | --- | --- |
+| 服务端逐块写，网页最后一起显示 | 对比直连与经过代理的首块时间，检查 [反向代理缓冲](/notes/nginx-https.html) | 两条路径都在任务结束前看到首块 |
+| 服务端已退出，队列任务继续计费 | 将取消意图持久化，执行者在下一步前查询并请求上游取消 | 同一 run_id 有停止回执或明确的未确认状态 |
+| 一个慢请求拖住所有连接 | 找同步 SDK、阻塞 I/O 或 CPU 密集段 | 第二条轻量请求能在第一条等待时返回 |
+
+接入 FastAPI 时，将清理放在响应迭代器的生命周期内。若业务要求刷新页面后仍能续读，把“断开订阅”和“取消任务”做成两个操作。需要补语言基础可读 [Python 教程](/study/python-guide/)，要验证断线续传可看 [实时通信](/study/realtime/)。
+
 
 > Python 是可选实现路线。已经使用 Java 完成后端时，不必为了学习 Agent 同时重写一套服务。
 > 本篇使用 Python 3.11+、Pydantic 2 风格与 SQLAlchemy 2.0 风格；依赖版本在独立环境验证后锁定。

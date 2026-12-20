@@ -1,12 +1,35 @@
 ---
 title: JDK 多版本管理与环境排查
 tags: [Java, 开发环境, 排障]
-summary: 从运行时、编译器、构建工具三个入口定位版本差异。
+summary: "从 class 主版本、PATH 和 JAVA_HOME 追踪到底哪个 JDK 编译、哪个 JVM 启动，再验证兼容性。"
 date: '2026-12-12'
+kind: 故障排查
 sidebar: false
 ---
 
 # JDK 多版本管理与环境排查
+
+## 看到 65.0 和 61.0，应该改哪一端
+
+假设 Windows 服务启动时报 `UnsupportedClassVersionError`，提示类文件版本 65.0，运行环境最多识别 61.0。前者对应 Java 21，后者对应 Java 17。JVM 加载类时先检查二进制格式，所以 main 里的日志可能一条都没有。先抄下错误中的完整类名，它可能来自依赖。
+
+在空目录用 JDK 17 或更新版本的 PowerShell 环境做一个无须修改系统设置的对照。
+
+```powershell
+'class Demo { public static void main(String[] a) { System.out.println(Runtime.version().feature()); } }' | Set-Content -Encoding ascii Demo.java
+javac --release 17 -d out17 Demo.java
+javap -verbose out17/Demo.class | Select-String 'major version'
+java -cp out17 Demo
+```
+
+`javap` 应得到 61，程序打印当前运行时的主版本。用 JDK 21 编译和运行同一条 `--release 17` 命令，仍得到 61，但运行会打印 21。若同时安装两个 JDK，可再用 21 编译 `--release 21 -d out21`，指定 17 的 java.exe 启动 out21 复现报错。
+
+- **发布环境固定 17**，将项目编译目标设为 17，核实依赖也兼容，重新构建后在真实 17 运行测试。`--release` 同时限制语言和对应平台公开 API，无法重编第三方 jar。若用了 Java 21 的 API，先替换调用或调整运行基线。
+- **应用明确要求 21**，修改实际启动服务的 Java 路径，先在测试实例检查 `java.home` 并跑健康请求。终端切换不会改变已经启动的服务。保留原服务配置和原制品，失败时成对回退。
+- **编译阶段就出现 `release version 21 not supported`**，先看 `mvn -v` 及实际编译器路径。此时还没有生成可用的目标文件，换运行配置不能解决编译失败。
+
+终端正常而 IDE 失败时，继续做 [IDEA 启动对照实验](/notes/idea-config.html)。
+
 
 假设一个维护项目要求 Java 17，新项目使用 Java 21。在不同终端窗口分别设置环境，两个项目就能同时构建，关闭窗口后也不会改动系统配置。
 
