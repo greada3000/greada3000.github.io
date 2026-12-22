@@ -6,6 +6,10 @@ sidebar: false
 
 # 更新日志
 
+## 2026 年 12 月 22 日
+
+- 新增笔记 [从一次目录查询设计 Agent 后端](/notes/抖音-agent-backend-design.html)，用 Python 验证工具审核、对话分叉和历史压缩，再通过 SQLite 实验复现中断、恢复回答并拦截过期写入。
+
 ## 2026 年 12 月 20 日
 
 - 扩写 [Vue 3](/study/vue-guide/)，新增 [React 19](/study/react-guide/)。两门课程各含 13 节，使用同一套清单接口，配有分页、收藏、路由、请求乱序测试与交付练习。已更新[前端学习顺序](/atlas.html)。

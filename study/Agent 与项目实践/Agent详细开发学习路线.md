@@ -838,6 +838,8 @@ def send_message(session_id: str, question: str):
 
 #### ④ 手写最小 Agent 循环（完整可运行，强烈建议亲手敲一遍）
 
+完成本节后可读 [从一次目录查询设计 Agent 后端](/notes/抖音-agent-backend-design.html)，试着把模型、工具审核和会话存储拆开，验证拒绝后工具执行次数为零。
+
 ```python
 import json
 from openai import OpenAI
