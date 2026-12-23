@@ -91,6 +91,7 @@ const courses = [
   "typescript-guide",
   "vue-guide",
   "react-guide",
+  "desktop-ui",
   "nginx-guide",
   "kubernetes",
   "networks-course",

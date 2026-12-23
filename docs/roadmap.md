@@ -9,7 +9,7 @@ next: false
 
 # 学习资料
 
-86 门课程，从基础原理到实战练习。按[推荐顺序](/atlas.html)选课，长课可按阶段练习并自查，支持分段阅读和下载完整 Markdown。查命令、排故障或比较方案，请看[笔记](/notes.html)。
+87 门课程，从基础原理到实战练习。按[推荐顺序](/atlas.html)选课，长课可按阶段练习并自查，支持分段阅读和下载完整 Markdown。查命令、排故障或比较方案，请看[笔记](/notes.html)。
 
 ## Agent 与项目实践
 
@@ -123,6 +123,7 @@ next: false
 - [TypeScript 实战：为接口数据、状态和组件建立类型约束 · 4 段](/study/typescript-guide/)
 - [Vue 3 与前后端分离：从响应式到清单交付 · 13 段](/study/vue-guide/)
 - [React 19 从入门到高级：用 TypeScript 构建学习清单 · 13 段](/study/react-guide/)
+- [桌面 UI 框架从入门到高级：Electron、Tauri、GPUI、Qt 与 Flutter · 12 段](/study/desktop-ui/)
 
 ## 计算机基础
 

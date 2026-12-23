@@ -6,6 +6,10 @@ sidebar: false
 
 # 更新日志
 
+## 2026 年 12 月 23 日
+
+- 新增 [桌面 UI 框架从入门到高级](/study/desktop-ui/)，解释 Electron 的引擎版本控制、Tauri 的系统 WebView 复用、GPUI 的自定义绘制、Qt 的多视图同步与 Flutter 的自适应布局。通过同一份清单验证各自的优势和限制，已加入[前端推荐学习顺序](/atlas.html)。
+
 ## 2026 年 12 月 22 日
 
 - 新增笔记 [从一次目录查询设计 Agent 后端](/notes/抖音-agent-backend-design.html)，用 Python 验证工具审核、对话分叉和历史压缩，再通过 SQLite 实验复现中断、恢复回答并拦截过期写入。

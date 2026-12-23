@@ -54,11 +54,12 @@ export const tracks = [
     stage('观察程序执行', '复现丢失更新，说明缺页和文件描述符的生命周期。', 'os-course os-linux'),
     stage('还原网络请求', '验证半包处理、响应边界与首字节耗时。', 'networks-course networking-http')
   ] },
-  { id: 'frontend', name: '前端开发', aim: '从浏览器脚本到可验证、可部署的清单页面。', stages: [
+  { id: 'frontend', name: '前端开发', aim: '从浏览器脚本到可部署的清单页面，再把清单做成桌面应用。', stages: [
     stage('管理数据和界面状态', '实现筛选，验证类型守卫和迟到响应处理。', 'javascript-guide typescript-guide'),
     stage('建立接口契约', '跟踪请求路径、校验和分页，准备可测试的清单接口。', 'networks-course python-guide fastapi-guide'),
     stage('实现交互清单', '先选 Vue 3 或 React 19 完成创建、分页与收藏，再对照另一种实现的更新和清理机制。', 'vue-guide react-guide frontend-vue'),
-    stage('部署与验收', '验证代理路径、详情页刷新、接口错误与静态资源回退。', 'nginx-guide')
+    stage('部署与验收', '验证代理路径、详情页刷新、接口错误与静态资源回退。', 'nginx-guide'),
+    stage('开发桌面应用', '选用 Electron、Tauri、GPUI、Qt 或 Flutter 实现学习清单，验证重启恢复和异步更新。', 'desktop-ui')
   ] },
   ...[['go', 'Go'], ['rust', 'Rust'], ['cpp', 'C++']].map(([id, name]) => ({
     id, name, aim: ({

@@ -27,14 +27,14 @@ pnpm run dev --port 5173
 
 ## 内容与阅读功能
 
-当前共 86 份学习文档和 36 篇笔记。课程按以下主题组织。
+当前共 87 份学习文档和 36 篇笔记。课程按以下主题组织。
 
 初次访问可先选择[推荐学习顺序](https://greada3000.github.io/atlas.html)。方向、阶段与学习目标维护在 [learningPaths.js](docs/.vitepress/theme/learningPaths.js)，课程通过稳定的 slug 引用，分类仍由目录决定。
 
 | 分类 | 主要内容 |
 |---|---|
 | 计算机基础 | 数据结构与算法、操作系统、计算机网络 |
-| 前端开发 | JavaScript、TypeScript、Vue 3、React 19、接口联调与组件测试 |
+| 前端开发 | JavaScript、TypeScript、Vue 3、React 19、接口联调与组件测试、[桌面 UI 框架](study/前端开发/desktop-ui.md) |
 | Agent 与项目实践 | Transformer、LoRA、GraphRAG、多模态、网关、权限、沙箱与运维、Agent 基础、RAG、框架、工具与协作、工程化、模型部署与推理优化、StudyPilot 设计与开发教学 |
 | 自动化测试 | CI/CD、Java 与 Python 自动化测试、AI Agent 与 RAG 评测实战 |
 | Java 基础与工程 | Java 基础、集合、Stream、IO、Java 21、工程工具、JVM、并发、NIO、设计模式、反射与代理、Netty、性能调优、TaskHub |
