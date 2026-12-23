@@ -1,4 +1,5 @@
 import { movedNotes } from '../docs/.vitepress/theme/movedNotes.js'
+import { agentUnits, agentLink } from '../docs/.vitepress/theme/agentMerge.js'
 import { readdir, readFile, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -100,10 +101,21 @@ assert.deepEqual(
   catalog.concat(movedNotes).map(doc => doc.filename).sort(),
   '下载目录残留已删除的原文，或缺少当前原文',
 )
+const merged = catalog.find(doc => doc.slug === 'agent-lab')
+assert.equal(merged.segments.length, agentUnits.length * 4)
+for (const { slug, start, filename } of agentUnits) {
+  assert.ok(!available.has(slug) && !studyFiles.some(f => f.filename === filename))
+  for (let i = 0; i < 4; i++) {
+    const file = path.join(dist, 'study', slug, i ? (i + 1) + '.html' : 'index.html')
+    const url = agentLink(start + i)
+    assert.equal(merged.segments[start + i - 1].link, url)
+    assert.ok((await readHtml(file)).includes('location.replace("../..' + url + '" + location.search + location.hash)'), file)
+  }
+}
 for (const directory of [path.join(root, 'docs/study'), path.join(dist, 'study')]) {
   assert.deepEqual(
     (await readdir(directory)).sort(),
-    catalog.concat(directory === path.join(dist, 'study') ? movedNotes : []).map(doc => doc.slug).sort(),
+    catalog.concat(directory === path.join(dist, 'study') ? [...movedNotes, ...agentUnits] : []).map(doc => doc.slug).sort(),
     `学习目录残留非当前文档：${directory}`,
   )
 }

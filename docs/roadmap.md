@@ -9,28 +9,20 @@ next: false
 
 # 学习资料
 
-87 门课程，从基础原理到实战练习。按[推荐顺序](/atlas.html)选课，长课可按阶段练习并自查，支持分段阅读和下载完整 Markdown。查命令、排故障或比较方案，请看[笔记](/notes.html)。
+79 门课程，从基础原理到实战练习。按[推荐顺序](/atlas.html)选课，长课可按阶段练习并自查，支持分段阅读和下载完整 Markdown。查命令、排故障或比较方案，请看[笔记](/notes.html)。
 
 ## Agent 与项目实践
 
 - [Agent 开发详细学习路线：从入门到生产实践 · 12 段](/study/agent-guide/)
 - [Agent 基础与原理五讲 · 5 段](/study/agent-foundations/)
 - [RAG 与知识库六讲 · 6 段](/study/rag-guide/)
-- [Agent 框架实战四讲 · 4 段](/study/agent-frameworks/)
 - [Agent 八大核心能力详解与实战 · 8 段](/study/agent-practice/)
 - [Agent 工具、技能、记忆与协作六讲 · 6 段](/study/agent-core/)
 - [Agent 工程化实战七讲 · 7 段](/study/agent-engineering/)
 - [StudyPilot 智能学习 Agent 项目设计与实施计划：Java / Python 双路线 · 13 段](/study/studypilot/)
 - [大模型部署与推理优化：从本地问答到并发服务 · 5 段](/study/llm-serving/)
 - [StudyPilot 完整项目开发实战：搭建能引用原文的学习助手 · 7 段](/study/studypilot-lab/)
-- [Transformer 源码级实战：从注意力矩阵到手写自回归模型 · 4 段](/study/transformer-lab/)
-- [大模型微调、LoRA 与 QLoRA：从低秩更新到质量验收 · 4 段](/study/lora-lab/)
-- [AI Gateway 与多模型路由：预算、流式降级和成本归因 · 4 段](/study/ai-gateway/)
-- [Agent 沙箱与代码执行：隔离边界、资源预算和结果验收 · 4 段](/study/agent-sandbox/)
-- [Agent 安全与权限控制：授权、审批和幂等执行 · 4 段](/study/agent-permissions/)
-- [GraphRAG 与知识图谱：从三元组到多跳证据检索 · 4 段](/study/graphrag-lab/)
-- [多模态 Agent：从图像分块到带证据的票据审核 · 4 段](/study/multimodal-agent/)
-- [Agent 生产部署与运维：任务恢复、容量规划与灰度回退 · 4 段](/study/agent-ops/)
+- [Agent 进阶实战：从模型原理、证据检索到框架与生产部署 · 36 段](/study/agent-lab/)
 
 ## 自动化测试
 

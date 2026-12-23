@@ -8,6 +8,8 @@ sidebar: false
 
 ## 2026 年 12 月 23 日
 
+- 将 Agent 与项目实践中的 9 篇四段课程合并为 [Agent 进阶实战](/study/agent-lab/)。按模型、证据、框架、权限和运维分 5 个阶段，共 36 节。旧阅读链接跳转到对应章节，原文改为整本下载。
+
 - 新增 [桌面 UI 框架从入门到高级](/study/desktop-ui/)，解释 Electron 的引擎版本控制、Tauri 的系统 WebView 复用、GPUI 的自定义绘制、Qt 的多视图同步与 Flutter 的自适应布局。通过同一份清单验证各自的优势和限制，已加入[前端推荐学习顺序](/atlas.html)。
 
 ## 2026 年 12 月 22 日
@@ -23,7 +25,7 @@ sidebar: false
 - 数据与服务新增 [数据库建模](/study/data-modeling/)、[MyBatis-Plus](/study/mybatis-plus/)、[Kafka](/study/kafka-lab/)、[RabbitMQ](/study/rabbit-lab/)、[Spring Cloud Alibaba](/study/cloud-alibaba/)、[微服务流量治理](/study/cloud-traffic/)，练习并发更新、消息恢复与服务发现。
 - 用 [FastAPI](/study/fastapi-guide/)、[SQLAlchemy 与 Alembic](/study/sqlalchemy-guide/)、[JavaScript](/study/javascript-guide/)、[TypeScript](/study/typescript-guide/)、[Vue 3](/study/vue-guide/)、[Nginx](/study/nginx-guide/)、[Kubernetes](/study/kubernetes/) 串联接口、页面和发布验收。
 - [笔记](/notes.html)新增 [JVM](/notes/jvm-stalls.html)、[Spring](/notes/spring-startup.html)、[MySQL](/notes/mysql-production.html)、[Redis](/notes/redis-incidents.html)、[消息队列](/notes/queue-incidents.html)、[Docker](/notes/docker-incidents.html)、[Python](/notes/python-runtime.html)、[HTTP](/notes/http-incidents.html)、[Agent](/notes/agent-incidents.html)、[RAG](/notes/rag-incidents.html) 十篇故障分析，附复现条件和复测步骤。
-- Agent 进阶新增 [Transformer](/study/transformer-lab/)、[LoRA 与 QLoRA](/study/lora-lab/)、[AI Gateway](/study/ai-gateway/)、[执行沙箱](/study/agent-sandbox/)、[Agent 权限](/study/agent-permissions/)、[GraphRAG](/study/graphrag-lab/)、[多模态 Agent](/study/multimodal-agent/)、[Agent 运维](/study/agent-ops/)，涵盖手写模型、证据核验、权限与故障恢复。
+- Agent 进阶新增 [Transformer](/study/agent-lab/)、[LoRA 与 QLoRA](/study/agent-lab/5.html)、[AI Gateway](/study/agent-lab/29.html)、[执行沙箱](/study/agent-lab/25.html)、[Agent 权限](/study/agent-lab/21.html)、[GraphRAG](/study/agent-lab/9.html)、[多模态 Agent](/study/agent-lab/13.html)、[Agent 运维](/study/agent-lab/33.html)，涵盖手写模型、证据核验、权限与故障恢复。
 
 
 - [笔记](/notes.html)支持按内容类型、分类和技术标签组合筛选。搜索正文、命令或错误信息，可从高亮片段直接跳到匹配小节。
@@ -43,7 +45,7 @@ sidebar: false
 
 - 扩写 [Python](/study/python-guide/)、[Java 设计模式](/study/java-patterns/) 和 [MySQL](/study/mysql-engine/)，加入重复投递、23 个模式微实验和双会话锁等待演练。
 - 更新 [Netty](/study/netty/)、[Spring Security](/study/spring-security/) 和 [WebFlux](/study/webflux/)，练习协议解码、授权边界、背压与取消。
-- 扩展 [大模型部署](/study/llm-serving/)、[Agent 基础](/study/agent-foundations/) 和 [四个框架的实战](/study/agent-frameworks/)，增加显存预算、执行循环与审批恢复实验。
+- 扩展 [大模型部署](/study/llm-serving/)、[Agent 基础](/study/agent-foundations/) 和 [四个框架的实战](/study/agent-lab/17.html)，增加显存预算、执行循环与审批恢复实验。
 - 串联 [RAG](/study/rag-guide/)、[PostgreSQL 与 pgvector](/study/postgres-vector/) 和 [Elasticsearch](/study/elasticsearch/)，补充召回对照、排序解释与索引重建，更新[推荐学习顺序](/atlas.html)。
 
 - 将 9 篇专题和 1 篇项目路线总览移入[笔记](/notes.html)，在[推荐学习顺序](/atlas.html)中作为参考资料单列。
@@ -66,7 +68,7 @@ sidebar: false
 
 - 知识库新增 [Python Flask 入门与实战](/study/flask-guide/)，从第一个路由开始，实现带页面、JSON 接口、SQLite 存储和自动化测试的学习清单。
 
-- 学习页新增 [Agent 基础与原理五讲](/study/agent-foundations/)、[RAG 与知识库六讲](/study/rag-guide/) 和 [Agent 框架实战四讲](/study/agent-frameworks/)，附可在本地运行的课程问答实验。
+- 学习页新增 [Agent 基础与原理五讲](/study/agent-foundations/)、[RAG 与知识库六讲](/study/rag-guide/) 和 [Agent 框架实战四讲](/study/agent-lab/17.html)，附可在本地运行的课程问答实验。
 
 - 「Agent 与项目实践」新增 [Agent 工程化实战七讲](/study/agent-engineering/)，围绕 StudyPilot 的计划生成与审批，演练恢复、调度、可靠投递、评测、追踪和成本优化。
 

@@ -1,5 +1,6 @@
 <script setup>
 import { movedNotes, resourceLink } from './movedNotes'
+import { agentUnits, agentLink } from './agentMerge'
 import { onMounted, ref } from "vue";
 import { useData, withBase } from "vitepress";
 import catalog from "../generated/catalog.json";
@@ -11,6 +12,16 @@ onMounted(() => {
   const requestedName = params.get("doc");
   const doc = catalog.find((item) => item.filename === requestedName);
   if (!doc) {
+    const unit = agentUnits.find(item => item.filename === requestedName)
+    if (unit) {
+      const segment = Number(params.get('segment'))
+      const page = unit.start + (Number.isInteger(segment) && segment >= 1 && segment <= 4 ? segment - 1 : 0)
+      const merged = catalog.find(item => item.slug === 'agent-lab')
+      let id = ''
+      try { id = decodeURIComponent(location.hash.slice(1)) } catch {}
+      location.replace(withBase(agentLink(merged.headingPages[id] || page)) + location.hash)
+      return
+    }
     const note = movedNotes.find(item => item.filename === requestedName)
     if (note) {
       const hash = location.hash || note.anchors[Number(params.get("segment")) - 1] || ""

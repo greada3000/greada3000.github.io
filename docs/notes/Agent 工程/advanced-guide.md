@@ -59,7 +59,7 @@ sourceFile: 后端与Agent进阶学习路线.md
 
 - 接口契约还没定好时，用 [FastAPI](/study/fastapi-guide/) 跑通错误输入，再用 [Vue 3](/study/vue-guide/) 或 [React 19](/study/react-guide/) 实现同一份清单，验证创建、翻页与旧请求取消。
 - 跨服务调用时，用 [流量治理](/study/cloud-traffic/) 和 [Kubernetes](/study/kubernetes/) 区分路由失配、实例未就绪和业务超时。
-- Agent 项目答辩前，先在 [权限实验](/study/agent-permissions/) 验证拒绝路径，再用 [运行恢复实验](/study/agent-ops/) 模拟迟到写入。
+- Agent 项目答辩前，先在 [权限实验](/study/agent-lab/21.html) 验证拒绝路径，再用 [运行恢复实验](/study/agent-lab/33.html) 模拟迟到写入。
 
 ## 3. 统一实验约定 {#3-统一实验约定}
 

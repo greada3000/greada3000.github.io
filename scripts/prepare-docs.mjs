@@ -1,4 +1,5 @@
 import { movedNotes, resourceLink } from '../docs/.vitepress/theme/movedNotes.js'
+import { agentUnits, agentLink } from '../docs/.vitepress/theme/agentMerge.js'
 import {
   readdir,
   readFile,
@@ -19,13 +20,13 @@ const aliases = new Map([
   ["Agent详细开发学习路线","agent-guide"],
   ["Agent基础与原理五讲","agent-foundations"],
   ["RAG与知识库六讲","rag-guide"],
-  ["Agent框架实战四讲","agent-frameworks"],
   ["java-testing","java-testing"],
   ["python-testing","python-testing"],
   ["agent-evaluation","agent-evaluation"],
   ["Agent八大核心能力详解与实战","agent-practice"],
   ["Agent工具技能记忆与协作六讲","agent-core"],
   ["Agent工程化实战七讲","agent-engineering"],
+  ["agent-lab","agent-lab"],
   ["StudyPilot智能学习Agent项目设计与实施计划","studypilot"],
   ["Java阶段1-3详细教程","java-basics"],
   ["Java阶段4-开发工具与工程能力详细教程","java-tooling"],
@@ -97,14 +98,7 @@ const courses = [
   "networks-course",
   "os-course",
   "algorithms-course",
-  "transformer-lab",
-  "lora-lab",
-  "ai-gateway",
-  "agent-sandbox",
-  "agent-permissions",
-  "graphrag-lab",
-  "multimodal-agent",
-  "agent-ops",
+  "agent-lab",
 ];
 const order = new Map([...aliases.keys(), ...courses].map((name, i) => [name, i]));
 const studyRoot = path.join(root, "study");
@@ -158,6 +152,20 @@ for (const { slug, filename, anchors } of movedNotes) {
   }
 }
 
+// Keep links to the former courses, without publishing duplicate source files.
+for (const { slug, start } of agentUnits) {
+  if (usedSlugs.has(slug)) throw new Error("合并前的地址已被占用：" + slug);
+  const dir = path.join(root, "docs/public/study", slug);
+  await mkdir(dir, { recursive: true });
+  for (let i = 0; i < 4; i++) {
+    const url = "../.." + agentLink(start + i);
+    await writeFile(path.join(dir, i ? (i + 1) + ".html" : "index.html"),
+      `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>课程已合并</title>
+<script>location.replace("${url}" + location.search + location.hash)</script>
+<a href="${url}">前往 Agent 进阶实战</a></html>`);
+  }
+}
+
 for (const [name, slug, category, sourcePath] of entries) {
   const filename = name + ".md";
   const source = (
@@ -178,7 +186,7 @@ for (const [name, slug, category, sourcePath] of entries) {
   // Keep segment URLs and saved reading positions stable when a course moves.
   const splitByChapter = courses.includes(slug) ||
     ["java-testing", "python-testing", "agent-evaluation",
-     "agent-foundations", "rag-guide", "agent-frameworks"].includes(slug);
+     "agent-foundations", "rag-guide"].includes(slug);
   for (const [index, token] of tokens.entries()) {
     const heading = token.type === "heading_open";
     const chapter = heading && /^h[12]$/.test(token.tag);
@@ -194,8 +202,10 @@ for (const [name, slug, category, sourcePath] of entries) {
     if (!heading) continue;
     if (chapter) sectionTitle = text;
     if (token.map[0] === startLine) label = text;
+    // The unit prefix is new. Preserve the original fragment for old bookmarks.
+    const anchorText = slug === "agent-lab" && token.tag === "h2" ? text.replace(/^[^｜]+｜/, "") : text;
     const baseId =
-      text
+      anchorText
         .trim()
         .toLowerCase()
         .replace(/[^\p{L}\p{N}\s_-]/gu, "")

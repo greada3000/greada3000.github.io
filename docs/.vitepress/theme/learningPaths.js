@@ -27,10 +27,9 @@ export const tracks = [
   { id: 'agent', name: 'AI Agent', aim: '从单轮模型调用到有引用、有审批、能评测的学习助手。', stages: [
     stage('准备开发基础', '能发起一次异步请求，记录输入、响应和异常。', 'python-guide python-agent agent-guide'),
     stage('理解模型和检索', '手算注意力与检索排名，对比双路召回，检查引用与资料归属。', 'agent-foundations rag-guide postgres-vector elasticsearch'),
-    stage('手写模型与多源检索', '验证因果遮罩和低秩更新，沿图关系与图像坐标核实证据。', 'transformer-lab lora-lab graphrag-lab multimodal-agent'),
-    stage('组织工具与工作流', '对照四个框架的消息和工具回执，验证审批拒绝、恢复与退出条件。', 'agent-core agent-frameworks agent-practice'),
+    stage('组织工具与工作流', '理解工具回执、记忆和协作，验证审批拒绝、恢复与退出条件。', 'agent-core agent-practice'),
+    stage('完成 Agent 进阶实战', '从模型和多源证据走到四个框架，再验证权限、隔离、网关和生产恢复。', 'agent-lab'),
     stage('评测与部署', '先估算 KV 缓存容量，再用同一组问题比较质量、首字时间和成本。', 'agent-engineering agent-evaluation llm-serving'),
-    stage('控制权限与运行成本', '验证审批、任务隔离、模型路由与租约恢复，记录失败预算。', 'agent-permissions agent-sandbox ai-gateway agent-ops'),
     stage('推演 StudyPilot', '从上传到问答再到审批，逐步写出输入、结果与失败恢复路径。', 'advanced-guide studypilot studypilot-lab')
   ] },
   { id: 'data', name: '数据库与检索', aim: '从关系模型和事务入手，逐步处理缓存、检索与数据同步。', stages: [
