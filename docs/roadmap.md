@@ -111,8 +111,8 @@ next: false
 
 ## 前端开发
 
-- [JavaScript 从入门到异步实战：做一份可筛选清单 · 4 段](/study/javascript-guide/)
-- [TypeScript 实战：为接口数据、状态和组件建立类型约束 · 4 段](/study/typescript-guide/)
+- [JavaScript 从入门到高级：函数调用、浏览器与异步实战 · 12 段](/study/javascript-guide/)
+- [TypeScript 从入门到高级：类型系统、接口校验与工程实践 · 12 段](/study/typescript-guide/)
 - [Vue 3 与前后端分离：从响应式到清单交付 · 13 段](/study/vue-guide/)
 - [React 19 从入门到高级：用 TypeScript 构建学习清单 · 13 段](/study/react-guide/)
 - [桌面 UI 框架从入门到高级：Electron、Tauri、GPUI、Qt 与 Flutter · 12 段](/study/desktop-ui/)

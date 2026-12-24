@@ -6,6 +6,10 @@ sidebar: false
 
 # 更新日志
 
+## 2026 年 12 月 24 日
+
+- 扩写 [JavaScript](/study/javascript-guide/) 和 [TypeScript](/study/typescript-guide/)，每篇 12 节。用清单练习函数调用、异步并发、类型推导和批量导入，并用自动化测试验证同名任务和迟到响应。
+
 ## 2026 年 12 月 23 日
 
 - 将 Agent 与项目实践中的 9 篇四段课程合并为 [Agent 进阶实战](/study/agent-lab/)。按模型、证据、框架、权限和运维分 5 个阶段，共 36 节。旧阅读链接跳转到对应章节，原文改为整本下载。
