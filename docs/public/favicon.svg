@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Greada</title>
+  <defs>
+    <linearGradient id="sky" x2="100%" y2="85%">
+      <stop stop-color="#bf9aff"/>
+      <stop offset=".5" stop-color="#8cbdea"/>
+      <stop offset="1" stop-color="#60dec6"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="url(#sky)"/>
+  <path fill="#101329" d="M51 19A23 23 0 1 0 55 32V30H30V38H45A14.5 14.5 0 1 1 44.5 24.65Z"/>
+</svg>

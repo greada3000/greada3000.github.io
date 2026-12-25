@@ -56,6 +56,7 @@ for (const doc of catalog)
     },
   ];
 
+const siteBase = process.env.SITE_BASE || "/";
 export default defineConfig({
   // Keep existing bookmarks and search results independent of folder names.
   rewrites(id) {
@@ -63,9 +64,12 @@ export default defineConfig({
   },
   lang: "zh-CN",
   title: "Greada",
+  head: [
+    ["link", { rel: "icon", type: "image/svg+xml", sizes: "any", href: siteBase.replace(/\/$/, "") + "/favicon.svg" }],
+  ],
   titleTemplate: ":title · Greada",
   description: "记录代码项目、学习路线，以及开发中值得留下的笔记。",
-  base: process.env.SITE_BASE || "/",
+  base: siteBase,
   appearance: "dark",
   lastUpdated: false,
   // Only explicitly configured tutorial segments should offer sequential navigation.
