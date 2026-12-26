@@ -1462,3 +1462,150 @@ try-with-resources 按声明的相反顺序关闭资源；业务异常与 close 
 LocalDateTime 不包含时区。用户预约的当地时间、服务器事件的绝对时刻和单纯日期是不同业务类型；跨地区日志一般需要可确定时间线的 Instant/偏移信息。文本文件读写应显式约定 UTF-8，输入集合、文件大小与路径都需要边界。
 
 下一步按顺序进入 [工程能力](./Java阶段4-开发工具与工程能力详细教程.md)、[数据库](../数据库与中间件/Java阶段5-数据库详细教程.md)，再学习 JVM、并发和 NIO 专题。
+
+## 系统实战｜可恢复的图书借阅台
+
+回到第二阶段的图书借阅练习。现在把它交给图书管理员使用。今天借出的书，明天重开程序仍能查到借阅人。遇到同名书、跨月借阅和重复归还，管理员需要明确的办理结果。
+
+### 系统要求与业务规则
+
+- **馆藏与读者**。为每本实体书分配唯一馆藏号，同一书名允许多份副本。读者编号使用字符串，保留 007 的前导零。下方程序预置两本同名书和两类读者，完整作业再增加图书与读者登记。
+- **借阅规则**。学生借 14 天，教师借 28 天。每本书同一时间最多有一条有效借阅，只有借阅人能归还。到期日当天不算逾期，按自然日计算。
+- **查询与保存**。支持借出、归还和按指定日期查询逾期清单。成功写入后再提示办理完成。单机单进程使用，多个管理员并发操作超出本题范围。
+
+### 从对象模型到文件
+
+用 Map 按馆藏号查找当前借阅，用借期接口表达不同读者的规则。书是否可借由借阅表决定，不再给图书对象单独维护一个可能与借阅表冲突的布尔值。TreeMap 让逾期结果按馆藏号稳定输出。
+
+在空目录创建 `Library.java`，使用 JDK 17。每次命令先读快照，完成校验后才替换文件。示例只持久化活动借阅，预置资料随程序启动重新加载。
+
+```java
+import java.nio.file.*;
+import java.time.*;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+
+public class Library {
+    interface Policy { int days(); }
+    record Loan(String reader, LocalDate due) {}
+    static final Map<String, String> books = Map.of("B1", "Java", "B2", "Java");
+    static final Map<String, Policy> users = Map.of("007", () -> 14, "T1", () -> 28);
+
+    public static void main(String[] a) throws Exception {
+        Path file = Path.of("loans.tsv");
+        var loans = new TreeMap<String, Loan>();
+        if (Files.exists(file)) {
+            int n = 0;
+            for (String line : Files.readAllLines(file)) {
+                n++;
+                String[] f = line.split("\t", -1);
+                if (f.length != 3 || !books.containsKey(f[0]) ||
+                    !users.containsKey(f[1]) || loans.containsKey(f[0]))
+                    throw new IllegalArgumentException("bad row " + n);
+                loans.put(f[0], new Loan(f[1], LocalDate.parse(f[2])));
+            }
+        }
+        if (a.length == 2 && a[0].equals("overdue")) {
+            LocalDate today = LocalDate.parse(a[1]);
+            loans.forEach((id, loan) -> {
+                long days = ChronoUnit.DAYS.between(loan.due(), today);
+                if (days > 0) System.out.println(id + " " + loan.reader() + " " + days);
+            });
+            return;
+        }
+        if (a.length < 3 || !books.containsKey(a[1]) || !users.containsKey(a[2]))
+            throw new IllegalArgumentException("check book and reader");
+        String id = a[1], reader = a[2];
+        if (a[0].equals("borrow") && a.length == 4) {
+            var due = LocalDate.parse(a[3]).plusDays(users.get(reader).days());
+            if (loans.putIfAbsent(id, new Loan(reader, due)) != null)
+                throw new IllegalStateException("already borrowed");
+        } else if (a[0].equals("return") && a.length == 3) {
+            if (!loans.containsKey(id) || !loans.get(id).reader().equals(reader))
+                throw new IllegalStateException("not your loan");
+            loans.remove(id);
+        } else throw new IllegalArgumentException("invalid command");
+        var rows = new ArrayList<String>();
+        loans.forEach((k, v) -> rows.add(k + "\t" + v.reader() + "\t" + v.due()));
+        Path tmp = Files.createTempFile(Path.of("."), "loan-", ".tmp");
+        try {
+            Files.write(tmp, rows);
+            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(tmp);
+        }
+        System.out.println("OK");
+    }
+}
+```
+
+### 跟着一笔借阅验收
+
+```shell
+javac -encoding UTF-8 Library.java
+java Library borrow B1 007 2026-02-20
+java Library borrow B2 T1 2026-02-20
+java Library overdue 2026-03-06
+java Library overdue 2026-03-07
+java Library return B1 007
+```
+
+两次借出均显示 OK。2 月 20 日加 14 天是 3 月 6 日，当天无输出，次日只有 `B1 007 1`。B2 的借期更长。最后一条命令成功后，文件只剩 B2。每条命令都是新进程，所以这里也验证了重启恢复。
+
+| 插入实验 | 应当观察到什么 | 若失败先检查 |
+| --- | --- | --- |
+| 归还前让 T1 借 B1 | 报 already borrowed，文件字节不变 | 是否在冲突检查前覆盖了原记录 |
+| 让 T1 代还 B1 | 报 not your loan，原借阅仍可查 | 是否只检查了馆藏号 |
+| 复制一行快照再查询 | 报重复所在行，拒绝写回 | 是否把最后一行当作正确数据 |
+| 在一份新快照上借出日期设为 2026-02-30 | 日期解析失败，不写文件 | 是否把非法日期自动修正到了三月 |
+
+### 完整作业与交付
+
+给程序增加 `add-book`、`add-reader`、`list` 三个命令。将角色枚举保存到文件，读回时再选择借期策略。拒绝空编号、制表符和换行，错误消息要带文件名和行号。先写临时文件可以避免直接截断旧文件，但普通替换不能承诺断电时原子恢复；在副本上模拟写入失败并记录恢复方法。
+
+提交源文件、初始数据、一份运行说明和上述测试记录。验收人应能从空目录登记两本同名书、用不同身份借出、重启后查询并归还。加分项是保存归还历史并按读者统计逾期次数。
+
+### 第二轮开发：查书、续借与读者清单
+
+管理员现在要回答“还有哪本 Java 可以借”“007 借了几本”“能否延期”。先在原有两本书上实现，不依赖前面提到的登记扩展。以下代码放在 main 中，紧接读取快照之后、处理 overdue 之前。续借成功要继续走现有文件保存路径，所以将原来的借还校验及分支用下方末尾的 else 包起来，在原来的 var rows 前补一个右花括号。
+
+```java
+if (a.length == 2 && a[0].equals("find")) {
+    String word = a[1].strip().toLowerCase(Locale.ROOT);
+    if (word.isEmpty()) throw new IllegalArgumentException("empty keyword");
+    for (var entry : new TreeMap<>(books).entrySet()) {
+        String id = entry.getKey();
+        if (entry.getValue().toLowerCase(Locale.ROOT).contains(word))
+            System.out.println(id + " " + entry.getValue() +
+                (loans.containsKey(id) ? " OUT" : " AVAILABLE"));
+    }
+    return;
+}
+if (a.length == 2 && a[0].equals("mine")) {
+    if (!users.containsKey(a[1])) throw new IllegalArgumentException("unknown reader");
+    int count = 0;
+    for (var entry : loans.entrySet()) {
+        Loan item = entry.getValue();
+        if (!item.reader().equals(a[1])) continue;
+        System.out.println(entry.getKey() + " " + item.due());
+        count++;
+    }
+    System.out.println("total=" + count);
+    return;
+}
+if (a.length == 4 && a[0].equals("renew")) {
+    Loan item = loans.get(a[1]);
+    LocalDate today = LocalDate.parse(a[3]);
+    if (item == null || !item.reader().equals(a[2]) || today.isAfter(item.due()))
+        throw new IllegalStateException("cannot renew");
+    loans.put(a[1], new Loan(item.reader(), item.due().plusDays(7)));
+} else {
+    // 此处保留原有 overdue、参数检查、borrow 和 return，之后关闭这个 else
+}
+```
+
+**按业务顺序验证**。从空文件开始，执行 `borrow B1 007 2026-02-20` 后再执行 `find ja`，应看到 B1 OUT、B2 AVAILABLE，书名都为 Java。执行 `renew B1 007 2026-03-06` 后重启并运行 `mine 007`，应显示 B1、2026-03-13、total=1。3 月 14 日续借必须失败。每条命令前加 `java Library`。
+
+这里用 contains 做模糊查找，用 equals 做编号匹配。不能把 007 转成整数，也不能用字符串引用比较。Loan 是不可变记录，替换 Map 中的值才会影响后续保存。这个版本允许未逾期时重复延期；若规定只能续借一次，就在快照新增次数列，读取旧三列时默认为 0。再加借出日期列，才能拒绝早于借出日的伪造申请日期。
+
+**独立交付**。增加 `summary` 按读者类型统计在借本数、逾期本数和可借库存。读者类型改为显式枚举，不要从编号前缀推断。用“总馆藏 = 可借 + 在借、逾期是已借的子集”检查结果。空书库也要输出零值。

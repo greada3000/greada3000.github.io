@@ -27,7 +27,7 @@ pnpm run dev --port 5173
 
 ## 内容与阅读功能
 
-当前共 79 份学习文档和 41 篇笔记。课程按以下主题组织。
+当前共 81 份学习文档和 41 篇笔记。课程按以下主题组织。
 
 初次访问可先选择[推荐学习顺序](https://greada3000.github.io/atlas.html)。方向、阶段与学习目标维护在 [learningPaths.js](docs/.vitepress/theme/learningPaths.js)，课程通过稳定的 slug 引用，分类仍由目录决定。
 
@@ -38,7 +38,7 @@ pnpm run dev --port 5173
 | Agent 与项目实践 | Agent 基础、RAG、工具与协作、[Agent 进阶实战](study/Agent%20与项目实践/agent-lab.md)、工程化、模型部署与推理优化、StudyPilot 设计与开发教学 |
 | 自动化测试 | CI/CD、Java 与 Python 自动化测试、AI Agent 与 RAG 评测实战 |
 | Java 基础与工程 | Java 基础、集合、Stream、IO、Java 21、工程工具、JVM、并发、NIO、设计模式、反射与代理、Netty、性能调优、TaskHub |
-| Spring 与 Web 开发 | Spring 事务、Starter、Cloud Alibaba、Gateway、OpenFeign、Sentinel、MVC、认证、Spring Security、WebFlux、WebSocket 与 SSE |
+| Spring 与 Web 开发 | Spring、Spring Boot 与 MVC 课程预约综合实战、事务、Starter、Cloud Alibaba、Gateway、OpenFeign、Sentinel、认证、Spring Security、WebFlux、WebSocket 与 SSE |
 | 数据库与中间件 | 建模、SQL、MyBatis 与 MyBatis-Plus、Redis、Kafka、RabbitMQ、PostgreSQL 与 pgvector、MySQL 内核、Elasticsearch |
 | 开发与部署 | Bash、Docker、Nginx、Kubernetes、Prometheus 与 Grafana |
 | 编程语言入门 | Go、Rust、C++ 与 Python，涵盖语言基础、并发和工程实践 |

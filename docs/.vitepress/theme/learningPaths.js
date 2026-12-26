@@ -11,12 +11,12 @@ function stage(title, outcome, courses) {
 export const tracks = [
   { id: 'java', name: 'Java 后端', aim: '从第一个 Java 程序到能独立交付 TaskHub 的任务接口。', stages: [
     stage('学会写程序和定位错误', '用集合统计任务，借助 JUnit 扩展和 Mockito 验证边界分数与重复通知。', 'java-basics java-collections java-streams java-tooling algorithms-interview java-testing'),
-    stage('让接口读写真实数据', '完成创建、分页查询与事务回滚，能画出一次请求的调用过程。', 'networking-http data-modeling java-database java-mybatis mybatis-plus java-spring spring-tx java-springboot boot-starter java-springmvc'),
+    stage('让接口读写真实数据', '完成预约与取消，沿 MVC 请求链验证抢最后一个名额和事务回滚。', 'networking-http data-modeling java-database java-mybatis mybatis-plus java-spring spring-tx java-springboot boot-starter java-springmvc spring-project'),
     stage('处理权限与工程扩展', '用设计模式隔离导出规则，跟踪代理与过滤链，验证跨用户访问被拒绝。', 'java-patterns java-reflection java-auth spring-security'),
     stage('理解运行时与并发', '复现一次阻塞，通过线程快照找到根因并验证修复。', 'os-linux java-jvm java-concurrency java21 java-diagnostics'),
     stage('处理长连接与异步请求', '用 Netty 验证协议拆包和引用释放，用 Reactor 观察背压、取消与断线恢复。', 'java-io java-nio netty webflux realtime'),
     stage('拆分服务与流量治理', '追踪注册、路由和库存调用，验证错误路径、限流与恢复。', 'cloud-alibaba cloud-traffic'),
-    stage('完成项目验收', '为 TaskHub 跑通一次受权限保护的任务修改和自动化发布检查。', 'redis message-queue docker testing-cicd taskhub')
+    stage('完成项目验收', '从 TaskHub 需求实现协作看板，验证权限、竞争、回滚和部署。', 'redis message-queue docker testing-cicd taskhub taskhub-lab')
   ] },
   { id: 'python', name: 'Python 开发', aim: '从零掌握 Python，用 Flask 和 FastAPI 构建可测试的学习服务。', stages: [
     stage('读写与处理数据', '从 CSV 导入学习日志，校验字段，重放同一事件并验证时长只累计一次。', 'python-guide algorithms-interview'),

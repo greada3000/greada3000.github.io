@@ -3504,3 +3504,192 @@ fn main() {
 
 最后的验收方式是换一份从未见过的日志，独立确定数据结构，写出最小版本和测试。然后亲手制造一次读取中断，证明恢复后的数据与不中断时一致。能够解释每个步骤的所有权、失败路径和资源上限，才说明已经掌握这些工具。
 
+
+## 系统实战｜多来源日志合并与告警台
+
+前面的 logstat 能统计一份文件。现在值班员收到应用和网关的两份日志，其中某些事件被重复转发，还有错误行。设计一个命令行系统，合并后按服务判断是否要告警，并能解释每条丢弃记录的原因。
+
+### 把模糊需求变成确定的规则
+
+每行恰好包含事件号、服务名、级别三个以空白分隔的字段。事件号在本次输入的所有文件中全局唯一。服务名区分大小写，级别只接受 INFO、WARN、ERROR。输入约定为 UTF-8 文本，单行长度由上游控制。
+
+| 输入情形 | 处理方式 | 对告警的影响 |
+| --- | --- | --- |
+| 新的合法事件 | 登记事件号及内容，累计一次 | 同服务 ERROR 达 2 次标记 ALERT |
+| 同号同内容 | 记作重复 | 不重复累计 |
+| 同号不同内容 | 保留先到版本，将文件和行号写到标准错误 | 不允许后来的内容覆盖 |
+| 字段错误 | 计入坏行，继续下一行 | 不占用事件号 |
+| 文件无法打开、读取中断或非法 UTF-8 | 整批失败，返回非零退出状态 | 不在标准输出发布半份报告 |
+
+这里的阈值按整个导入批次统计。它不能回答“最近五分钟”是否异常；要做时间窗口，还需要时间戳、迟到策略与过期清理。
+
+### 选择借用、拥有和错误类型
+
+解析函数只在当前行内读取字符串，因此返回借用字段。每轮读取后原行会被释放，跨行去重的索引必须持有自己的 String。将合法级别编码为枚举，避免后续逻辑反复比较拼写。HashMap 适合按事件号查重，BTreeMap 用于稳定输出服务顺序。坏行和 I/O 失败是两种处理策略，前者计数，后者用 Result 向调用者传播。
+
+执行 `cargo new --edition 2024 alertdesk`，进入 alertdesk，替换 `src/main.rs`。只用标准库。
+
+```rust
+use std::collections::{BTreeMap, HashMap};
+use std::fs::File;
+use std::io::{self, BufRead, BufReader};
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Level { Info, Warn, Error }
+
+fn parse(line: &str) -> Option<(&str, &str, Level)> {
+    let mut f = line.split_whitespace();
+    let id = f.next()?;
+    let service = f.next()?;
+    let level = match f.next()? {
+        "INFO" => Level::Info,
+        "WARN" => Level::Warn,
+        "ERROR" => Level::Error,
+        _ => return None,
+    };
+    if f.next().is_some() { return None; }
+    Some((id, service, level))
+}
+
+#[derive(Default)]
+struct Report {
+    seen: HashMap<String, (String, Level)>,
+    errors: BTreeMap<String, u64>,
+    duplicate: u64,
+    conflict: u64,
+    bad: u64,
+}
+
+impl Report {
+    fn ingest(&mut self, name: &str, input: impl BufRead) -> io::Result<()> {
+        for (i, line) in input.lines().enumerate() {
+            let line = line?;
+            let Some((id, service, level)) = parse(&line) else {
+                self.bad += 1;
+                eprintln!("{name}:{} invalid", i + 1);
+                continue;
+            };
+            if let Some((old, prior)) = self.seen.get(id) {
+                if old == service && *prior == level {
+                    self.duplicate += 1;
+                } else {
+                    self.conflict += 1;
+                    eprintln!("{name}:{} conflict {id}", i + 1);
+                }
+                continue;
+            }
+            self.seen.insert(id.to_owned(), (service.to_owned(), level));
+            let count = self.errors.entry(service.to_owned()).or_default();
+            if level == Level::Error { *count += 1; }
+        }
+        Ok(())
+    }
+}
+
+fn main() -> io::Result<()> {
+    let paths: Vec<_> = std::env::args_os().skip(1).collect();
+    if paths.is_empty() {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "need files"));
+    }
+    let mut r = Report::default();
+    for path in paths {
+        r.ingest(&path.to_string_lossy(), BufReader::new(File::open(&path)?))?;
+    }
+    for (service, n) in &r.errors {
+        let state = if *n >= 2 { "ALERT" } else { "OK" };
+        println!("{service} {n} {state}");
+    }
+    println!("unique={} duplicate={} conflict={} bad={}",
+        r.seen.len(), r.duplicate, r.conflict, r.bad);
+    Ok(())
+}
+
+#[test]
+fn merge_preserves_first() {
+    let mut r = Report::default();
+    r.ingest("a", &b"x api ERROR\nbad\n"[..]).unwrap();
+    r.ingest("b", &b"x api ERROR\nx api INFO\ny api ERROR\n"[..]).unwrap();
+    assert_eq!((r.errors["api"], r.duplicate, r.conflict, r.bad), (2, 1, 1, 1));
+    assert_eq!(r.seen.len(), 2);
+}
+```
+
+### 手工推演一批输入
+
+创建 `a.log`，内容如下。
+
+```text
+e1 api ERROR
+e2 db WARN
+bad
+```
+
+创建 `b.log`，内容如下。
+
+```text
+e1 api ERROR
+e2 db ERROR
+e3 api ERROR
+```
+
+运行 `cargo test`，再执行 `cargo run -- a.log b.log`。标准错误应指向 a.log 第 3 行和 b.log 第 2 行。标准输出应为：
+
+```text
+api 2 ALERT
+db 0 OK
+unique=3 duplicate=1 conflict=1 bad=1
+```
+
+六行正好等于 3 条唯一事件、1 条重复、1 条冲突和 1 条坏行。db 首条是 WARN，因此仍要出现在结果中，但错误数为零。若将两个文件交换顺序，e2 的首条变为 ERROR，db 变成 1。这个差异可以用来检验并行版本是否无意中改变了优先级。
+
+### 故障练习与交付
+
+- 将第二个路径换成缺失文件。检查退出状态和标准输出，不能把只读完第一个文件的统计给值班员。修复路径后从头重跑，结果应与上方相同。这里采用整批重跑，尚未实现跨进程断点。
+- 让坏行之后出现相同事件号的合法记录，确认坏行没有抢先写入索引。再把服务名换成中文，验证按 UTF-8 读取，避免用字节下标切字符串。
+- [BufRead](https://doc.rust-lang.org/std/io/trait.BufRead.html) 逐行处理避免一次加载整份文件，但超长单行和不断增长的去重表仍可能耗尽内存。报告要分别给出最长行长度、唯一事件数和服务数。若要求跨重启精确去重，考虑持久化唯一索引与同事务更新的统计表。
+
+交付 Cargo 工程、两份输入、自动测试和一份错误对照表。进阶挑战是将读取与解析并行化，再按“文件顺序、行号”有序合并。先用交换文件的例子验证语义，再比较性能。
+
+### 第二轮开发：按服务查明细、调阈值和导出
+
+值班交接时要说明“这次告警由哪些事件触发”。仅看计数无法定位事件，已有的 seen 保存了事件号、服务和级别，足够生成明细索引。需求是只输出首次有效的错误事件，按事件号字典序排序，允许服务没有错误。输出文件只在所有输入读取成功后创建。
+
+将下面的 impl 放在原 main 外部。借用生命周期由方法的 self 决定，返回的事件号切片借自报告。若要把结果送到长期存活的后台线程，应该先复制为拥有所有权的 String。
+
+```rust
+impl Report {
+    fn error_ids(&self, service: &str) -> Vec<&str> {
+        let mut ids: Vec<_> = self.seen.iter()
+            .filter_map(|(id, (name, level))| {
+                if name == service && *level == Level::Error {
+                    Some(id.as_str())
+                } else { None }
+            }).collect();
+        ids.sort_unstable();
+        ids
+    }
+
+    fn export(&self, limit: u64, mut out: impl std::io::Write) -> io::Result<()> {
+        if limit == 0 {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "limit"));
+        }
+        for (name, n) in &self.errors {
+            if *n < limit { continue; }
+            writeln!(out, "{} {} {}", name, n, self.error_ids(name).join(" "))?;
+        }
+        Ok(())
+    }
+}
+```
+
+在 main 的所有 ingest 调用结束后、输出报告之前加入 `r.export(2, File::create("alerts.txt")?)?;`。使用原 a.log、b.log，文件应只有 `api 2 e1 e3`。阈值改为 3 时文件为空。若担心覆盖上一班报告，先在同目录写新临时文件，写入及同步成功后再替换。不要把输入文件同时当成导出目标。
+
+**独立测试**。在 merge_preserves_first 的末尾添加下方三行。Vec 实现了写入接口，所以测试无需申请文件权限，结果也不会受旧报告影响。
+
+```rust
+let mut buf = Vec::new();
+r.export(2, &mut buf).unwrap();
+assert_eq!(buf, b"api 2 x y\n");
+```
+
+**性能复盘**。当前每个告警服务都扫描一次 seen，若有 S 个告警服务和 N 条事件，光扫描就有 S × N 次判断。改成一次遍历建立按服务分组的 BTreeMap，然后分别排序。用 e10 和 e2 验证字符串顺序，若需求改为按数值排序，先约定事件号前缀和数字转换失败的处理。扩展命令行参数时先解析阈值再打开输出，以免非法阈值截断旧文件。

@@ -3173,3 +3173,199 @@ go tool pprof -top sched.out
 将输入划成连续区间，每次投递 start 与 end，工作者只读原始切片中的对应范围。检查最后一块不足批量时 end 不得越界。测试空输入、长度 1、长度恰好等于批量和超过一条四种情况。并发期间不得让其他代码修改共享底层数组。
 
 提交三列对照，分别记录串行、逐条并发、分批并发的总积分、ns/op、分配量和取消耗时。先确保总积分相同，再决定是否保留并行版本。若任务换成等待数据库，每个工作者所占用的连接也要纳入[高并发容量预算](/study/high-concurrency/)。
+
+## 系统实战｜并发课程资源巡检服务
+
+学校把课程视频、讲义、题库分别放在三个服务中。课程管理员打开巡检页时，需要同时获知哪些资源正常、哪些暂时不可用。一个慢服务不能拖垮整份报告。沿用前文的 HTTP、接口、goroutine、通道与 context，在本地做一个可测的巡检服务。
+
+### 明确输入、预算与状态
+
+- 管理员请求 `GET /report`，返回 JSON 数组。每项包含资源名称和状态，顺序与配置一致。只能检查服务端配置的资源，本练习用三个固定替身模拟依赖。
+- 单份报告的所有探测共享 500 毫秒总预算，排队时间也要计入。所有请求共用 2 个探测许可。单次探测超时记为 timeout，普通依赖错误记为 failed，其余结果继续保留。
+- 报告成功生成就返回 200。报告内存在 failed 表示某项资源需要维修。不要将“巡检完成”与“全部资源健康”混为同一个状态。
+- 客户端取消时停止排队和执行中的工作。这里约定探测函数必须遵守 context。若依赖不响应取消，单靠外层计时器无法强制终止它。
+
+### 为什么给结果留固定位置
+
+假设顺序是视频、讲义、题库，实际最先完成的是讲义。直接把结果 append 到共享切片，会同时遇到数据竞争和顺序漂移。下面让每个 goroutine 只负责一个下标，等全部完成后才编码。信号量与等待组分别控制同时执行的数量和这一批的结束时机。
+
+使用 Go 1.22 或以上版本，在空目录执行 `go mod init example.org/inspection`。保存为 `main.go`。
+
+```go
+package main
+
+import (
+    "context"
+    "encoding/json"
+    "errors"
+    "log"
+    "net/http"
+    "sync"
+    "time"
+)
+
+type Target struct {
+    Name string
+    Probe func(context.Context) error
+}
+type Result struct {
+    Name string `json:"name"`
+    Status string `json:"status"`
+}
+
+func inspect(ctx context.Context, jobs []Target, slots chan struct{}) []Result {
+    out := make([]Result, len(jobs))
+    var wg sync.WaitGroup
+    for i, job := range jobs {
+        wg.Add(1)
+        go func(i int, job Target) {
+            defer wg.Done()
+            status := "timeout"
+            select {
+            case slots <- struct{}{}:
+                defer func(){ <-slots }()
+                if ctx.Err() == nil {
+                    err := job.Probe(ctx)
+                    switch {
+                    case ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded):
+                        status = "timeout"
+                    case err != nil:
+                        status = "failed"
+                    default:
+                        status = "ok"
+                    }
+                }
+            case <-ctx.Done():
+            }
+            if errors.Is(ctx.Err(), context.Canceled) { status = "canceled" }
+            out[i] = Result{job.Name, status}
+        }(i, job)
+    }
+    wg.Wait()
+    return out
+}
+
+func mock(delay time.Duration, err error) func(context.Context) error {
+    return func(ctx context.Context) error {
+        timer := time.NewTimer(delay)
+        defer timer.Stop()
+        select {
+        case <-ctx.Done(): return ctx.Err()
+        case <-timer.C: return err
+        }
+    }
+}
+
+func main() {
+    slots := make(chan struct{}, 2)
+    jobs := []Target{
+        {"video", mock(30*time.Millisecond, nil)},
+        {"notes", mock(10*time.Millisecond, errors.New("offline"))},
+        {"quiz", mock(2*time.Second, nil)},
+    }
+    mux := http.NewServeMux()
+    mux.HandleFunc("GET /report", func(w http.ResponseWriter, r *http.Request) {
+        ctx, cancel := context.WithTimeout(r.Context(), 500*time.Millisecond)
+        defer cancel()
+        report := inspect(ctx, jobs, slots)
+        if r.Context().Err() != nil { return }
+        w.Header().Set("Content-Type", "application/json")
+        if err := json.NewEncoder(w).Encode(report); err != nil { log.Print(err) }
+    })
+    log.Fatal(http.ListenAndServe("127.0.0.1:8091", mux))
+}
+```
+
+运行 `go run .`，浏览器访问 `http://127.0.0.1:8091/report`。空闲环境单次访问时预期如下。并发请求共享许可，大量请求同时到达时，即使快任务也可能在排队时耗尽预算。
+
+```json
+[{"name":"video","status":"ok"},{"name":"notes","status":"failed"},{"name":"quiz","status":"timeout"}]
+```
+
+### 用测试证明取消后许可归还
+
+同目录保存 `main_test.go`。用立即取消的上下文测试取消路径，不用猜测调度器将在多少毫秒后执行。
+
+```go
+package main
+
+import (
+    "context"
+    "errors"
+    "sync/atomic"
+    "testing"
+    "time"
+)
+
+func TestInspect(t *testing.T) {
+    slots := make(chan struct{}, 1)
+    var calls atomic.Int32
+    jobs := []Target{
+        {"A", func(context.Context) error { calls.Add(1); return nil }},
+        {"B", func(context.Context) error { return errors.New("down") }},
+    }
+    ctx, cancel := context.WithCancel(context.Background())
+    cancel()
+    got := inspect(ctx, jobs, slots)
+    if got[0].Status != "canceled" || calls.Load() != 0 { t.Fatal(got) }
+    got = inspect(context.Background(), jobs, slots)
+    if got[0] != (Result{"A","ok"}) || got[1] != (Result{"B","failed"}) {
+        t.Fatal(got)
+    }
+    ctx, stop := context.WithTimeout(context.Background(), 20*time.Millisecond)
+    defer stop()
+    got = inspect(ctx, []Target{{"C", mock(time.Hour, nil)}}, slots)
+    if got[0].Status != "timeout" || len(slots) != 0 { t.Fatal(got) }
+}
+```
+
+执行 `go fmt ./...` 和 `go test -count=10 -timeout=15s ./...`。支持竞态检测并装好 C 工具链时再运行 `go test -race ./...`。若测试挂住，检查 Add 是否早于启动、Done 是否覆盖提前退出路径、未取得许可时有没有错误地读取通道。
+
+### 逐步替换模拟依赖
+
+1. 用本机 httptest.Server 提供 200、503 和延迟响应。探测函数通过 http.NewRequestWithContext 传递同一个预算，关闭响应体，并明确区分 HTTP 非成功状态与网络错误。参考 [context 的取消语义](https://pkg.go.dev/context)。
+2. 增加“等待许可”和“实际请求”两段耗时。两个许可都被慢任务占用时，第三项应记录排队超时，不能把它误报成资源服务器慢。
+3. 当前只有三个固定目标，每个目标一个 goroutine 足够。把输入扩到一万项前，改用固定工作池与有界任务队列。信号量限制正在执行的操作数，却没有限制等待的 goroutine 数量。
+
+提交两份源码、一次正常报告、一次取消测试和并发上限记录。增加一个原子计数器统计探测函数内的活跃数量，两个报告同时执行时历史峰值不得超过 2；最后应回到 0。
+
+### 第二轮开发：资源目录、筛选与汇总接口
+
+管理员希望快速回答“哪些资源需要处理”，不希望每次打开目录都发起巡检。增加两个只读接口。GET /targets 只返回名称，GET /summary 触发一次巡检，返回各状态总数及筛选后的明细。筛选参数 status 缺省时返回全部，无法识别时返回 400，让调用方发现拼写错误。
+
+在 main.go 中增加下面的注册函数，在 main 的 ListenAndServe 之前调用 `register(mux, jobs, slots)`。复用原来的 slots，否则两个入口各有两个许可，跨接口并发时会超过预算。
+
+```go
+func register(mux *http.ServeMux, jobs []Target, slots chan struct{}) {
+    mux.HandleFunc("GET /targets", func(w http.ResponseWriter, r *http.Request) {
+        names := make([]string, 0, len(jobs))
+        for _, job := range jobs { names = append(names, job.Name) }
+        w.Header().Set("Content-Type", "application/json")
+        if err := json.NewEncoder(w).Encode(names); err != nil { log.Print(err) }
+    })
+    mux.HandleFunc("GET /summary", func(w http.ResponseWriter, r *http.Request) {
+        want := r.URL.Query().Get("status")
+        counts := map[string]int{"ok":0, "failed":0, "timeout":0, "canceled":0}
+        if _, valid := counts[want]; want != "" && !valid {
+            http.Error(w, "unknown status", http.StatusBadRequest)
+            return
+        }
+        ctx, cancel := context.WithTimeout(r.Context(), 500*time.Millisecond)
+        defer cancel()
+        items := make([]Result, 0)
+        for _, row := range inspect(ctx, jobs, slots) {
+            counts[row.Status]++
+            if want == "" || row.Status == want { items = append(items, row) }
+        }
+        if r.Context().Err() != nil { return }
+        w.Header().Set("Content-Type", "application/json")
+        if err := json.NewEncoder(w).Encode(map[string]any{
+            "counts": counts, "items": items,
+        }); err != nil { log.Print(err) }
+    })
+}
+```
+
+用浏览器访问 `http://127.0.0.1:8091/summary?status=failed`。按原样本，items 只有 notes，counts 中 ok、failed、timeout 各 1。把计数放在过滤条件内会错误地得到“全站只有一个资源”。用 make 初始化空切片，空结果编码为 []，前端可以直接遍历。不要依赖 map 键在 JSON 中的先后顺序。
+
+**练习输入校验与测试替身**。把三个 Target 改成空切片，/targets 应返回 []。再注入只递增 atomic.Int32 的探测函数，先调用 /targets 与 /summary?status=bad，断言计数仍为 0。最后调用合法查询，检查每个目标只执行一次。进阶要求支持按名称前缀查询目录，配置加载时拒绝空名称和重复名称，保留原有配置顺序。

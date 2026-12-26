@@ -857,3 +857,230 @@ with closing(sqlite3.connect(":memory:")) as db:
 ```
 
 事务上下文负责提交或回滚，closing 负责最终关闭连接。唯一约束在数据库内部协调竞争，避免两个处理器同时查无记录后各自累加。扩展任务是接入 CSV 生成器和 HTTP 接口，分别用新事件、重放、冲突和无效字段测试，预期新增一次、总量不变、报告冲突、拒绝写入。继续学习 [Flask 路由与请求](/study/flask-guide/) 和 [自动化测试](/study/python-testing/)。
+
+## 系统实战｜学习打卡与周报系统
+
+把第 12 章的单事件导入扩展到每天都能用的工具。学生从手机和电脑导出两份 CSV，可能重复导出同一次打卡，也可能在一个文件中发现旧记录被悄悄改写。程序要能跟踪冲突、保留已确认的数据，周一重新统计上周时不能多算一分钟。
+
+### 从用户操作定义系统要求
+
+| 命令 | 应完成的业务 | 成功标准 |
+| --- | --- | --- |
+| import 文件名 | 按行解析 CSV，整批提交 | 报告新增、重复数量，明确指出失败行 |
+| week 周一日期 | 查询含周一、不含下周一的七天 | 按课程汇总并列出总分钟，空周显示 0 |
+| 重放导入 | 再次导入相同记录 | 已存在且内容一致的事件跳过，不能吞掉内容冲突 |
+| 错误恢复 | 修正坏行后重试 | 文件里任何一行无效，整批新增记录全部回滚 |
+
+单人使用，每个事件由上游分配唯一编号，日期表示用户本地日历日。课程名去掉首尾空白后不能为空。单次学习分钟数为 1～1440 的整数。不同事件号即使内容一样也算两次。示例使用 Python 3.11 及以上版本和 SQLite，数据保存在当前工作目录的 study.db。
+
+### 拆成三层，先追踪一条数据
+
+CSV 解析层将文本变成冻结的数据类，数据库层按事件号判断重复与冲突，命令层负责参数和退出码。学号或事件号保持字符串。日期通过 date 校验后才写成标准 ISO 格式，因此半开区间可以用字符串比较。课程名可能含逗号，要让 csv.reader 处理引号。
+
+新建空目录，将下方程序保存为 `weekly.py`。每次在同一目录执行。先读完表头，再流式读取数据行，导入过程在同一事务中；文件很大时需要权衡写锁持续时间。
+
+```python
+import argparse
+import csv
+import sqlite3
+from contextlib import closing
+from dataclasses import dataclass
+from datetime import date, timedelta
+from pathlib import Path
+
+@dataclass(frozen=True)
+class Event:
+    key: str
+    day: str
+    course: str
+    minutes: int
+
+def events(path):
+    with Path(path).open(encoding="utf-8-sig", newline="") as file:
+        rows = csv.reader(file, strict=True)
+        if next(rows, None) != ["id", "day", "course", "minutes"]:
+            raise ValueError("invalid header")
+        for row in rows:
+            try:
+                key, raw_day, course, raw_minutes = (v.strip() for v in row)
+                day = date.fromisoformat(raw_day)
+                if raw_day != day.isoformat() or not raw_minutes.isdecimal():
+                    raise ValueError("format")
+                minutes = int(raw_minutes)
+                if not key or not course or not 1 <= minutes <= 1440:
+                    raise ValueError("field")
+            except ValueError as exc:
+                raise ValueError(f"line {rows.line_num}: invalid event") from exc
+            yield rows.line_num, Event(key, raw_day, course, minutes)
+
+def init(db):
+    db.execute("""CREATE TABLE IF NOT EXISTS log(
+        id TEXT PRIMARY KEY NOT NULL, day TEXT NOT NULL,
+        course TEXT NOT NULL, minutes INTEGER NOT NULL
+        CHECK(minutes BETWEEN 1 AND 1440))""")
+    db.execute("CREATE INDEX IF NOT EXISTS by_day ON log(day)")
+
+def ingest(db, path):
+    added = repeated = 0
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        with closing(events(path)) as rows:
+            for line, e in rows:
+                payload = (e.day, e.course, e.minutes)
+                old = db.execute("SELECT day, course, minutes FROM log WHERE id=?",
+                                 (e.key,)).fetchone()
+                if old is None:
+                    db.execute("INSERT INTO log VALUES(?,?,?,?)", (e.key, *payload))
+                    added += 1
+                elif old == payload:
+                    repeated += 1
+                else:
+                    raise ValueError(f"line {line}: conflict {e.key}")
+    return added, repeated
+
+def report(db, start):
+    if start.weekday() != 0:
+        raise ValueError("start must be Monday")
+    end = start + timedelta(days=7)
+    return db.execute("""SELECT course, SUM(minutes) AS total FROM log
+        WHERE day >= ? AND day < ? GROUP BY course
+        ORDER BY total DESC, course ASC""",
+        (start.isoformat(), end.isoformat())).fetchall()
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("op", choices=["import", "week"])
+    parser.add_argument("value")
+    args = parser.parse_args()
+    try:
+        with closing(sqlite3.connect("study.db")) as db:
+            init(db)
+            if args.op == "import":
+                a, r = ingest(db, args.value)
+                print(f"added={a} repeated={r}")
+            else:
+                rows = report(db, date.fromisoformat(args.value))
+                for course, minutes in rows:
+                    print(course, minutes)
+                print("total", sum(n for _, n in rows))
+    except (OSError, ValueError, OverflowError, csv.Error, sqlite3.Error) as exc:
+        parser.exit(1, f"{exc}\n")
+
+if __name__ == "__main__":
+    main()
+```
+
+### 用两份文件验收重放与回滚
+
+先建 `week.csv`。最后一条故意放到下一周。
+
+```text
+id,day,course,minutes
+e1,2026-12-21,Python,25
+e2,2026-12-27,SQL,35
+e3,2026-12-28,Python,90
+e1,2026-12-21,Python,25
+```
+
+连续执行两次 `python weekly.py import week.csv`。首次应为 `added=3 repeated=1`，再次应为 `added=0 repeated=4`。运行 `python weekly.py week 2026-12-21`，得到 SQL 35、Python 25、total 60。下周一的 90 分钟只在 `week 2026-12-28` 中出现。
+
+再建 `conflict.csv`。第一行数据有效，第二行试图把原本 25 分钟的事件改成 26 分钟。
+
+```text
+id,day,course,minutes
+e4,2026-12-22,Go,15
+e1,2026-12-21,Python,26
+```
+
+运行 `python weekly.py import conflict.csv` 应提示 `line 3: conflict e1` 并以 1 退出。重新查询第一周仍应为 60 分钟。把 26 改回 25 再导入，结果为新增 1、重复 1，周总数变成 75。如果错误后已经变成 75，检查是否在循环中提前提交或在事务内部吞掉异常。
+
+### 让验收可以自动重跑
+
+下方测试保存为 `test_weekly.py`，与程序和原始 week.csv 放在一起。使用独立内存库和临时文件，不改个人学习数据。执行 `python -m unittest -v`。
+
+```python
+import unittest, sqlite3, tempfile
+from pathlib import Path
+from datetime import date
+from contextlib import closing
+from weekly import init, ingest, report
+
+class WeeklyTest(unittest.TestCase):
+    def test_replay_and_rollback(self):
+        with closing(sqlite3.connect(":memory:")) as db, tempfile.TemporaryDirectory() as tmp:
+            init(db)
+            self.assertEqual(ingest(db, "week.csv"), (3, 1))
+            self.assertEqual(ingest(db, "week.csv"), (0, 4))
+            p = Path(tmp) / "bad.csv"
+            p.write_text("id,day,course,minutes\ne4,2026-12-22,Go,15\n"
+                         "e1,2026-12-21,Python,26\n", encoding="utf8")
+            with self.assertRaisesRegex(ValueError, "conflict e1"):
+                ingest(db, p)
+            self.assertEqual(report(db, date(2026,12,21)), [("SQL",35),("Python",25)])
+            self.assertEqual(report(db, date(2026,12,28)), [("Python",90)])
+            with self.assertRaises(ValueError):
+                report(db, date(2026,12,22))
+```
+
+### 设计取舍与交付
+
+BEGIN IMMEDIATE 在导入前申请写事务，避免本例中先查再写期间另一个写者插入同一事件，但读文件时间也计入占锁时长。遇到 database is locked，先检查另一个导入是否尚未结束。不要靠删除数据库解决。若改成分批提交，必须把恢复位置和已提交批次记录清楚，原先整文件回滚的约定也要随之改变。
+
+提交命令说明、两个 CSV、测试文件和失败前后的查询结果。再补空表头、非法日期、含逗号的课程、0 和 1441 分钟的边界测试。扩展题是用 asyncio 并发获取多份远端文件，下载阶段设置并发限制和超时，完成校验后再交给一个写入者，禁止在持有数据库写锁时等待网络。
+
+### 第二轮开发：单条更正、打卡撤销与学习目标
+
+导入时拒绝同号不同内容，能防止错误文件覆盖历史。用户确实需要纠错时，设计一个显式命令。要求带上自己看到的旧分钟数；另一窗口已修改时拒绝覆盖。撤销也要做同样检查。这个练习为单人本地数据库设计，先用数据库副本测试。
+
+将以下函数放在 weekly.py 的 main 定义之前。两条语句都把旧值检查放进写入条件，避免先读再写之间出现空隙。使用 None 表示删除，0 仍是非法输入。
+
+```python
+def change(db, key, expected, new=None):
+    if new is not None and not 1 <= new <= 1440:
+        raise ValueError("minutes out of range")
+    with db:
+        if new is None:
+            cur = db.execute("DELETE FROM log WHERE id=? AND minutes=?",
+                             (key, expected))
+        else:
+            cur = db.execute("UPDATE log SET minutes=? WHERE id=? AND minutes=?",
+                             (new, key, expected))
+        if cur.rowcount != 1:
+            raise ValueError("missing or changed")
+
+def progress(db, monday, goal):
+    if goal <= 0:
+        raise ValueError("positive goal required")
+    rows = report(db, monday)
+    total = sum(n for _, n in rows)
+    return {"total": total, "left": max(0, goal-total),
+            "percent": round(total * 100 / goal, 1),
+            "leader": rows[0][0] if rows else None}
+```
+
+**接入命令行**。将 op 的 choices 扩展为 import、week、fix、remove、goal，保留 value，并增加 `parser.add_argument("extra", nargs="*", type=int)`。在 init(db) 后、原 import 判断之前插入以下分支。显式 return 避免新命令落入原先的周报逻辑。
+
+```python
+            if args.op in ("fix", "remove", "goal"):
+                required = 2 if args.op == "fix" else 1
+                if len(args.extra) != required:
+                    parser.error("wrong number of arguments")
+                if args.op == "goal":
+                    print(progress(db, date.fromisoformat(args.value), args.extra[0]))
+                else:
+                    change(db, args.value, *args.extra)
+                    print("OK")
+                return
+```
+
+用全新目录导入 week.csv，再执行以下命令。每一步都重新打开数据库，以验证事务已经提交。
+
+| 命令参数，前面加 python weekly.py | 预期结果 |
+| --- | --- |
+| goal 2026-12-21 100 | 共 60 分钟，还差 40，进度 60%，SQL 最长 |
+| fix e1 25 45 | e1 改为 45，周总数 80，最长变为 Python |
+| fix e1 25 30 | 旧值失效，拒绝覆盖，总数不变 |
+| remove e2 35 | 周总数 45，再撤销一次会失败 |
+| goal 2026-12-21 30 | 进度 150%，剩余为 0，不能显示负数 |
+
+**复盘**。只比较分钟会漏掉 25 改到 30 又改回 25 的历史。多用户版本应引入递增版本号。物理删除后重放旧文件还可能恢复已删除记录；若要求永久撤销，改用撤销时间列，查询排除撤销行，导入时保留事件编号占位。独立练习是将 report 的结果用 csv.writer 导出，验证课程名含逗号时仍能正确读回。

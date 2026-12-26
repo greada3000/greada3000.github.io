@@ -5800,3 +5800,221 @@ AIO 的关键是缓冲所有权：提交 read/write 后直到完成回调前，�
 能够正确实现半包解析、按需监听 `OP_WRITE`、跨线程回传、背压和统一关闭后，才算真正掌握了 NIO 网络编程。然后再比较虚拟线程、异步通道和成熟框架，选择最适合项目而不是最复杂的方案。
 
 本版给三个模型各配了"试金石"程序：Buffer 状态机的试金石是 2.2/2.3 节的 trace 程序（能预测它的每一行输出）；流与部分完成的试金石是 FuzzClient（任意切分下服务端依然正确）；有界资源的试金石是 SlowClientAttack 浸泡（内存曲线平稳）。把这三个程序玩到不用查文档，上面的三个模型就长在你手里了。
+
+## 系统实战｜多连接温度采集站
+
+给教学楼安装温度计。每台设备维护一个 TCP 连接，定期发送读数，采集站确认收到的序号，值班员可以通过另一条连接查询最新温度。这个系统用来验证三件事：消息能否从任意字节边界恢复、慢连接会不会挤占其他连接、断开后资源有没有被回收。
+
+### 先写协议再写服务器
+
+服务只绑定 127.0.0.1:9099。所有请求和响应都采用 **4 字节大端正整数长度 + 正文**。长度只算正文字节，允许 1～1024 字节。正文使用 UTF-8，命令、设备号和数字限定为 ASCII。只接受 D1 至 D99，温度是 -50 到 100 的整数摄氏度，序号为正 long，同一设备递增。演示只保存进程内最新值，不保证重启后去重。
+
+| 请求正文 | 业务动作 | 响应正文 |
+| --- | --- | --- |
+| PUT D1 1 21 | 首次上报 | ACK 1 |
+| PUT D1 2 22 | 更新为新序号 | ACK 2 |
+| PUT D1 1 30 | 迟到数据，不得覆盖 | OLD 2 |
+| GET D1 | 不改变读数 | VALUE 2 22 |
+| GET D2 | 设备合法，暂无数据 | EMPTY |
+| PUT D1 3 999 | 帧完整但数值非法 | ERR |
+
+若长度为负或过大，无法信任下一帧起点，直接断开该连接。业务格式错误则只回复 ERR，下一帧仍可解析。客户端应保持连接直至读完回执，本练习将读到 EOF 视作会话终止。
+
+### 每个连接需要记住什么
+
+每条 SelectionKey 绑定独立 Session。输入缓冲容量正好容纳最大帧，完整帧取出后才能覆盖。输出队列保存尚未写完的 ByteBuffer，pending 表示剩余待发送字节。队列空时不订阅写事件，否则空闲套接字持续可写会让事件循环忙转。
+
+下面是完整的 `Station.java`，使用 JDK 17。所有连接与读数都归同一个事件循环所有，所以可以使用普通 Map。如果要把业务交给其他线程，必须先明确缓冲区的所有权与结果回送顺序。
+
+```java
+import java.io.*;
+import java.net.*;
+import java.nio.*;
+import java.nio.channels.*;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+
+public class Station {
+    record Reading(long seq, int temp) {}
+    static final Map<String, Reading> latest = new HashMap<>();
+    static class Session {
+        final ByteBuffer in = ByteBuffer.allocate(1028);
+        final Deque<ByteBuffer> out = new ArrayDeque<>();
+        int pending;
+    }
+
+    static String handle(String line) {
+        String[] p = line.split(" ", -1);
+        if (p.length < 2 || !p[1].matches("D[1-9][0-9]?")) return "ERR";
+        var old = latest.get(p[1]);
+        if (p.length == 2 && p[0].equals("GET"))
+            return old == null ? "EMPTY" : "VALUE " + old.seq() + " " + old.temp();
+        if (p.length != 4 || !p[0].equals("PUT")) return "ERR";
+        try {
+            long seq = Long.parseLong(p[2]);
+            int t = Integer.parseInt(p[3]);
+            if (seq <= 0 || t < -50 || t > 100) return "ERR";
+            if (old != null && seq <= old.seq()) return "OLD " + old.seq();
+            latest.put(p[1], new Reading(seq, t));
+            return "ACK " + seq;
+        } catch (NumberFormatException e) { return "ERR"; }
+    }
+
+    static void read(SelectionKey k, SocketChannel ch, Session s) throws IOException {
+        ByteBuffer b = s.in;
+        if (ch.read(b) < 0) throw new EOFException();
+        b.flip();
+        while (b.remaining() >= 4) {
+            b.mark();
+            int n = b.getInt();
+            if (n < 1 || n > 1024) throw new IOException("length");
+            if (b.remaining() < n) { b.reset(); break; }
+            byte[] bytes = new byte[n];
+            b.get(bytes);
+            byte[] reply = handle(new String(bytes, StandardCharsets.UTF_8))
+                .getBytes(StandardCharsets.UTF_8);
+            if (s.pending + reply.length + 4 > 65536)
+                throw new IOException("slow reader");
+            s.out.add(ByteBuffer.allocate(4 + reply.length)
+                .putInt(reply.length).put(reply).flip());
+            s.pending += 4 + reply.length;
+        }
+        b.compact();
+        if (!s.out.isEmpty()) k.interestOps(SelectionKey.OP_READ | SelectionKey.OP_WRITE);
+    }
+
+    static void write(SelectionKey k, SocketChannel ch, Session s) throws IOException {
+        while (!s.out.isEmpty()) {
+            ByteBuffer head = s.out.peek();
+            s.pending -= ch.write(head);
+            if (head.hasRemaining()) return;
+            s.out.remove();
+        }
+        k.interestOps(SelectionKey.OP_READ);
+    }
+
+    public static void main(String[] args) throws IOException {
+        try (var sel = Selector.open(); var server = ServerSocketChannel.open()) {
+            server.bind(new InetSocketAddress("127.0.0.1", 9099));
+            server.configureBlocking(false);
+            server.register(sel, SelectionKey.OP_ACCEPT);
+            while (true) {
+                sel.select();
+                var it = sel.selectedKeys().iterator();
+                while (it.hasNext()) {
+                    var k = it.next();
+                    it.remove();
+                    if (k.isAcceptable()) {
+                        var client = server.accept();
+                        if (client != null) {
+                            client.configureBlocking(false);
+                            client.register(sel, SelectionKey.OP_READ, new Session());
+                        }
+                        continue;
+                    }
+                    var ch = (SocketChannel) k.channel();
+                    var s = (Session) k.attachment();
+                    try {
+                        if (k.isReadable()) read(k, ch, s);
+                        if (k.isWritable()) write(k, ch, s);
+                    } catch (IOException failure) {
+                        k.cancel();
+                        ch.close();
+                        System.err.println("closed: " + failure);
+                    }
+                }
+            }
+        }
+    }
+}
+```
+
+### 跟踪一次半帧与粘包
+
+正文 `PUT D1 1 21` 占 11 字节。若第一次仅收到长度头的前两字节，循环不会进入，compact 后 position 为 2。第二次凑齐头但正文只有 3 字节，getInt 已移动位置，reset 要回到帧头再 compact，下一轮才知道长度。若忘记 reset，下次就会把正文前四字节当长度。一次收到两帧时，循环必须消费两次。
+
+编译 `javac -encoding UTF-8 Station.java`，执行 `java Station`。在另一终端保存下方 `probe.py`，运行 `python probe.py`。探针只用 Python 3 标准库构造二进制数据，服务器全部由 Java 实现。
+
+```python
+import socket, struct
+def frame(text):
+    body = text.encode()
+    return struct.pack(">I", len(body)) + body
+
+def read_exact(s, n):
+    data = bytearray()
+    while len(data) < n:
+        chunk = s.recv(n - len(data))
+        if not chunk:
+            raise EOFError()
+        data.extend(chunk)
+    return data
+
+def reply(s):
+    n, = struct.unpack(">I", read_exact(s, 4))
+    return read_exact(s, n).decode()
+
+addr = ("127.0.0.1", 9099)
+with socket.create_connection(addr, 3) as a, socket.create_connection(addr, 3) as b:
+    first = frame("PUT D1 1 21")
+    a.sendall(first[:2])
+    b.sendall(frame("GET D1"))
+    assert reply(b) == "EMPTY"
+    a.sendall(first[2:] + frame("PUT D1 2 22"))
+    assert [reply(a), reply(a)] == ["ACK 1", "ACK 2"]
+    a.sendall(frame("PUT D1 1 30") + frame("PUT D1 3 999"))
+    assert [reply(a), reply(a)] == ["OLD 2", "ERR"]
+    a.sendall(struct.pack(">I", 1025))
+    assert a.recv(1) == b""
+    b.sendall(frame("GET D1"))
+    assert reply(b) == "VALUE 2 22"
+print("PASS")
+```
+
+### 验收与扩展
+
+每次用全新的服务器进程运行探针，观察 PASS，最后 Ctrl+C 停止。分两次发送不能保证触发两次系统读取。想精确验证拆包，抽出解码循环，按每个可能的字节位置切开帧，两次喂入同一缓冲，断言只产生一次业务调用。
+
+- **慢读**。使一个客户端只发不读，记录应用待发字节和连接数。操作系统发送缓冲也会吸收数据，短时间没断开不能说明限额失效。用写出测试替身固定每次只接收 2 字节，再让其返回 0，检查队首 position 与 pending 不丢失。
+- **资源**。连续连接、断开 100 次，记录有效连接数能否回落。64 KiB 是每条连接的应用待发字节上限，不包含对象开销。扩展时增加总连接数限制、空闲超时和显式关闭流程。
+- **回执丢失**。业务可能已更新但客户端未收到 ACK。用相同序号重发，若收到 OLD，再 GET 比对最新状态。要区分同序号不同内容，还需保存原请求摘要。
+
+交付协议表、服务端、探针和一份缓冲区状态记录。答辩时解释为何不能一次 read 当一条消息、为什么部分写入不能重新 flip，以及何时应该取消 OP_WRITE。
+
+### 第二轮开发：按设备查历史、查告警、看全站概况
+
+值班员看到最新温度 22，仍不知道过去十分钟是否发生过高温。当前协议没有采样时间，先准确回答“最近 5 次有效上报”。每台设备只保存最近 5 条，重放、非法帧不计入历史。温度达到 35 度算一次高温，当前告警只看最后一条。
+
+在 Station 中增加以下字段和方法。保留原来的 latest 以兼容 GET。将原来的 `latest.put(p[1], new Reading(seq, t));` 替换为 `acceptReading(p[1], new Reading(seq, t));`。在 handle 的第一行加入 `if (line.equals("STATS")) return stats();`，并在取得 old 后加入 `if (p.length == 2 && p[0].equals("HISTORY")) return history(p[1]);`。
+
+```java
+static final Map<String, Deque<Reading>> recent = new TreeMap<>();
+static void acceptReading(String id, Reading r) {
+    latest.put(id, r);
+    Deque<Reading> q = recent.computeIfAbsent(id, key -> new ArrayDeque<>());
+    if (q.size() == 5) q.removeFirst();
+    q.addLast(r);
+}
+static String history(String id) {
+    var q = recent.get(id);
+    if (q == null) return "EMPTY";
+    int sum = 0, hot = 0;
+    var rows = new StringJoiner(",");
+    for (Reading r : q) {
+        sum += r.temp();
+        if (r.temp() >= 35) hot++;
+        rows.add(r.seq() + ":" + r.temp());
+    }
+    return String.format(Locale.ROOT, "%s AVG %.1f HOT %d",
+        rows, (double) sum / q.size(), hot);
+}
+static String stats() {
+    int alarms = 0;
+    for (Reading r : latest.values()) if (r.temp() >= 35) alarms++;
+    return "DEVICES " + latest.size() + " ALARMS " + alarms;
+}
+```
+
+继续用探针里的 frame 和 reply，换一个全新进程，依次发送 D1 序号 1～6，对应温度 20、30、35、40、25、20。每发一帧都要读回 ACK。再发送 HISTORY D1，结果是 `2:30,3:35,4:40,5:25,6:20 AVG 30.0 HOT 2`。STATS 返回 `DEVICES 1 ALARMS 0`。重放第 6 条并改成 99 时应返回 OLD 6，两份报表不变。
+
+滑动窗口在加入第六条前丢弃最早一条。设备编号空间只有 99 个，所以历史最多有 495 个条目。温度求和后先转 double 再除，避免整数截断。继续增加按设备名排序的 LIST 时，必须按字节检查 1024 的限制；超长结果要分页。若增加基于时间的离线检测，记录服务器最后收到有效上报的时刻，并让 select 带超时醒来，不能等下一条消息到来才检查离线。

@@ -6837,3 +6837,163 @@ Thread.State.BLOCKED 主要表示等待进入监视器；ReentrantLock 等待通
 - [jcstress](https://github.com/openjdk/jcstress)
 
 涉及预览 API 时，必须以目标 JDK 版本文档为准，并使用对应 `--enable-preview` 编译和运行参数。
+
+## 系统实战｜限量报名与候补系统
+
+活动开放 20 个名额。100 名学生同时提交，每人可能双击。取消报名后，最早进入候补队列的人自动转正。前文用独立示例观察锁、线程池和任务结束，这次要求它们共同维护同一份名单。
+
+### 系统要求
+
+| 操作 | 规则 | 要保护的数据 |
+| --- | --- | --- |
+| 报名 | 已在任一名单中就返回原状态。优先录取，有空位才可加入正式名单 | 录取集合、候补队列和活动状态 |
+| 候补 | 满员后按进入临界区的次序排队，不按客户端发出时间排序 | 既能查重又能按插入顺序取出 |
+| 取消 | 取消候补只移除本人。取消已录取用户时，若有候补必须同时递补 | 删除与晋升之间不允许插队 |
+| 截止 | 拒绝后续报名和取消，仍可读取不可变名单快照 | 截止操作也要和业务操作互斥 |
+
+只考虑一个 JVM 内的一场活动，用户编号为正整数。约束是录取人数不超过容量、两份名单没有交集、有候补时正式名单一定满。相同请求在名单未发生其他变更时重复执行应返回相同状态。取消后再次报名视为新请求。
+
+### 从竞争条件推导锁的范围
+
+容量为 1 时，A、B 可以分别读到集合为空，再分别插入。即使用线程安全的集合，也无法自动把“检查容量、检查重复、决定名单、修改名单”合成一步。这里用同一个活动实例的监视器保护整个状态转换。不同活动可使用不同实例并行办理。
+
+候补使用 LinkedHashSet。若仅用 HashSet，就不能保证先到先补。快照使用 List.copyOf，防止调用方绕过锁修改内部状态。通知属于外部操作，只在取得取消结果之后发送；不能让网络等待阻塞整个活动。
+
+### 可运行实现
+
+保存为 `Signup.java`。工作线程池大小为 8，主线程统一放行。不要把门闩设成等待 200 个任务全部就绪，最先启动的 8 个任务若一直等待，余下任务就没有线程可用。
+
+```java
+import java.util.*;
+import java.util.concurrent.*;
+
+public class Signup {
+    enum State { IN, WAIT, CLOSED }
+    record Snapshot(List<Integer> in, List<Integer> waiting) {}
+    static class Event {
+        private final int limit;
+        private final Set<Integer> in = new LinkedHashSet<>();
+        private final Set<Integer> line = new LinkedHashSet<>();
+        private boolean closed;
+        Event(int limit) {
+            if (limit < 1) throw new IllegalArgumentException();
+            this.limit = limit;
+        }
+        synchronized State join(int id) {
+            if (id <= 0) throw new IllegalArgumentException();
+            if (closed) return State.CLOSED;
+            if (in.contains(id)) return State.IN;
+            if (line.contains(id)) return State.WAIT;
+            if (in.size() < limit) {
+                in.add(id);
+                return State.IN;
+            }
+            line.add(id);
+            return State.WAIT;
+        }
+        synchronized OptionalInt cancel(int id) {
+            if (closed) throw new IllegalStateException("closed");
+            if (line.remove(id) || !in.remove(id) || line.isEmpty())
+                return OptionalInt.empty();
+            var it = line.iterator();
+            int next = it.next();
+            it.remove();
+            in.add(next);
+            return OptionalInt.of(next);
+        }
+        synchronized Snapshot snapshot() {
+            return new Snapshot(List.copyOf(in), List.copyOf(line));
+        }
+        synchronized void close() { closed = true; }
+    }
+
+    public static void main(String[] args) throws Exception {
+        var e = new Event(20);
+        var pool = Executors.newFixedThreadPool(8);
+        var gate = new CountDownLatch(1);
+        var jobs = new ArrayList<Future<State>>();
+        try {
+            for (int i = 0; i < 200; i++) {
+                int id = i % 100 + 1;
+                jobs.add(pool.submit(() -> { gate.await(); return e.join(id); }));
+            }
+            gate.countDown();
+            int accepted = 0;
+            for (var job : jobs)
+                if (job.get(5, TimeUnit.SECONDS) == State.IN) accepted++;
+            Snapshot s = e.snapshot();
+            if (accepted != 40 || s.in().size() != 20 || s.waiting().size() != 80
+                    || !Collections.disjoint(s.in(), s.waiting()))
+                throw new AssertionError(s);
+            int first = s.waiting().get(0);
+            int old = s.in().get(0);
+            if (e.cancel(old).orElseThrow() != first || e.cancel(old).isPresent())
+                throw new AssertionError("promotion");
+            e.close();
+            if (e.join(101) != State.CLOSED) throw new AssertionError("closed");
+            System.out.println(accepted + " " + e.snapshot().in().size()
+                + " " + e.snapshot().waiting().size());
+        } finally {
+            gate.countDown();
+            pool.shutdownNow();
+            if (!pool.awaitTermination(5, TimeUnit.SECONDS))
+                throw new AssertionError("worker leak");
+        }
+    }
+}
+```
+
+使用 JDK 17 运行 `javac -encoding UTF-8 Signup.java` 和 `java Signup`。应输出 `40 20 79`。第一项统计返回 IN 的请求次数，20 名录取者每人发了两次请求。第二项统计最终人数，递补后仍为 20。最后一项是候补人数，80 人中已有 1 人递补。若把请求次数直接记为已售名额，会多算一倍。
+
+### 取消路径与并发验收
+
+取消中的短路表达式从左到右执行。若删掉的是候补，直接返回；若正式名单没有此人，也直接返回；只有确实删掉了正式成员且候补非空时才取队首。空 OptionalInt 仅说明没有递补，若前端还要区分“从未报名”和“已取消”，请把返回值改成含操作状态和递补编号的记录。
+
+1. **顺序对照**。将容量设为 1，独立调用 join(1)、join(2)、join(3)、cancel(2)、cancel(1)。最后应只有 3 在正式名单，候补为空。此测试不复用主程序里的固定人数断言。
+2. **并发取消**。让两个工作线程取消同一个录取者。汇总两个 Future，只有一个能返回递补编号，候补只减少 1。若减少两人，检查递补是否与成功删除绑定。
+3. **截止竞争**。报名和 close 竞争时允许报名先完成或收到 CLOSED。close 返回后重新取快照，之后所有新请求都不得改变名单。
+4. **压力复验**。分别用 1、2、8 个线程重复运行，对比人数和集合交集，不固定录取者编号。保存首次失败时的输入顺序、快照和线程栈。多轮成功仍需结合临界区分析。
+
+交付可运行程序、上述四组测试及一次错误实现的时序图。加分项是给通知配置独立的有界执行器，记录被拒绝的通知并允许补发。多进程部署时实例锁互不相见，需要在共享存储中实现唯一约束和原子容量检查。
+
+### 第二轮开发：候补排位、批量扩容与结果统计
+
+报名开放后，管理员增加场地，学生希望查询排位。要求新增名额先满足已有候补，再接受新用户。查询不返回其他人的编号。将 Event 的 limit 从 final 改为普通私有 int，所有读写仍使用同一把锁。下面的方法加入 Event 类。
+
+```java
+synchronized String lookup(int id) {
+    if (in.contains(id)) return "IN";
+    int rank = 0;
+    for (int candidate : line) {
+        rank++;
+        if (candidate == id) return "WAIT " + rank;
+    }
+    return "ABSENT";
+}
+
+synchronized List<Integer> expand(int more) {
+    if (closed) throw new IllegalStateException("closed");
+    if (more <= 0) throw new IllegalArgumentException("more");
+    limit = Math.addExact(limit, more);
+    var promoted = new ArrayList<Integer>();
+    var it = line.iterator();
+    while (in.size() < limit && it.hasNext()) {
+        int id = it.next();
+        it.remove();
+        in.add(id);
+        promoted.add(id);
+    }
+    return List.copyOf(promoted);
+}
+
+synchronized Map<String,Integer> totals() {
+    return Map.of("capacity", limit, "taken", in.size(),
+                  "free", limit - in.size(), "waiting", line.size());
+}
+```
+
+**先手算再并发**。用一个全新的 Event(2)，顺序报名 11、12、13、14、15。此时 lookup(14) 返回 WAIT 2。取消 13 后，14 变成 WAIT 1。调用 expand(3) 返回 [14, 15]，总容量 5，正式 4，空位 1，候补 0。再报名 16 应直接录取。故意扩容 0 或让容量溢出，快照不能改变。Math.addExact 在赋值前检查整数溢出。
+
+**为什么查询也加锁**。遍历候补时若另一个线程删除元素，会让当前位置失效。当前排位查询需要线性扫描，适合小活动；若读远多于写，可在名单改变时发布带版本的只读排名表，比较复制成本与查询延迟。totals 要一次读完四个值，不能分四次加锁拼成互不一致的报表。
+
+**新增验收**。容量 1，11 在正式名单，12、13 正在候补。用两个 Future 同时执行 expand(1) 和 cancel(11)。无论谁先拿到锁，最终正式名单都是 12、13，两个操作的返回值合起来恰好包含这两人各一次。把通知收集到锁外，模拟一条通知失败，重新发送时按活动号、用户号和晋升批次去重。若管理员重复提交扩容，还需用业务请求号保存首次结果，否则同一按钮点击两次会真的增加两次容量。

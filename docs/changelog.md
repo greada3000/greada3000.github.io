@@ -6,6 +6,15 @@ sidebar: false
 
 # 更新日志
 
+## 2026 年 12 月 27 日
+
+- 新增 [TaskHub 完整项目开发实战](/study/taskhub-lab/)，与[需求说明书](/study/taskhub/)配套，覆盖成员授权、任务状态、并发、统计、十五项验收和部署回退。
+- 七个系统末章追加第二轮功能练习，涵盖查询、修改、撤销、汇总与导出。课程预约新增[目录与个人课表](/study/spring-project/9.html)、[批量选课与回滚](/study/spring-project/10.html)。
+
+- 新增独立课程 [Spring 综合实战](/study/spring-project/)，从建表、注入和事务到 Boot 启动、MVC 接口与打包，完成课程预约系统，实测最后一席竞争和写入失败回滚。
+- Java 三篇教程新增系统实战，分别实现[图书借阅台](/study/java-basics/12.html)、[并发报名与候补](/study/java-concurrency/49.html)和 [NIO 温度采集站](/study/java-nio/39.html)。
+- 编程语言入门新增四个末章，动手完成 [Go 资源巡检](/study/go-guide/20.html)、[Rust 日志告警](/study/rust-guide/27.html)、[C++ 奖学金评定](/study/cpp-guide/17.html)和 [Python 学习周报](/study/python-guide/13.html)，附输入样本与故障验收。
+
 ## 2026 年 12 月 26 日
 
 - 新增 [Agent 开发岗面试指南](/notes/agent-interview.html)，按岗位对照 12 项能力的掌握程度，用学习助手案例练习检索、工具审批、超时恢复、评测和容量估算，附模拟面试评分表。

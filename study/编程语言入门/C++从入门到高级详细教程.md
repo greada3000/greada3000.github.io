@@ -2344,3 +2344,172 @@ int main() {
 每个完整周期 0 到 100 的和为 5050。剩余 r 项是 0 到 r−1。用数学结果独立核对输出，防止优化后漏加元素。accumulate 的初值选择 64 位以避免按 int 累加造成范围不足。将数据准备和输出放在计时区间之外，用单调时钟记录，重复运行并保存中位数。该实验是基线，严谨微基准还需控制优化、频率波动与缓存预热。
 
 最后给 scoreboard 做一次资源审计。输入解析失败时文件应关闭，扩容后不继续使用旧视图，线程退出前所有引用的对象仍然存活，串行与并行结果一致。支持相应工具链时分别建 AddressSanitizer 与 ThreadSanitizer 测试版本，诊断构建的耗时不和发布版本直接比较。
+
+## 系统实战｜课程成绩复核与奖学金评定
+
+在前面的 scoreboard 之上增加复核流程。教务员导入成绩、登记更正、生成可重复的获奖名单。真正困难的地方是同分、重号和撤回错误更正。程序必须让复核人员看懂为什么某人入选。
+
+### 业务与数据契约
+
+每行四列，用空格分隔，依次为 ADD 或 FIX、学号、笔试分、实验分。学号限定为四位十进制字符，保留前导零。两项都是 0～100 的整数。ADD 只能用于新学号，FIX 只能用于已有学号，错误行报告行号并跳过，不能破坏原成绩。
+
+- 两项均达到 60 分才有资格。综合分为笔试 60% 加实验 40%。按十分之一分保存整数 `6 × 笔试 + 4 × 实验`，最终展示时才插入小数点。
+- 基础名额为 2。按综合分降序，同分按学号升序展示。第 2 名的全部同分者都入选。学号用于稳定展示，不能用它取消并列资格。
+- 先应用所有合法更正，再生成一份快照。未达标者不进入排名。无合格者只输出表尾计数。输入通过标准输入提供，结束后退出。
+
+### 从资源所有权推导结构
+
+用 map 持有每个学号的当前有效成绩。每一行先解析到局部对象，通过检查后才修改容器，因此非法更正不会删掉旧值。排名时复制学号与综合分到 vector，排序不改变原始成绩记录。快照拥有字符串，读取下一行或销毁输入流都不会留下悬空的 string_view。
+
+新建独立文件 `awards.cpp`。本章源代码直接列在下方，前文的 scoreboard 压缩包无需修改。
+
+```cpp
+#include <algorithm>
+#include <iostream>
+#include <map>
+#include <sstream>
+#include <string>
+#include <vector>
+
+struct Score {
+    int written, lab;
+    bool eligible() const { return written >= 60 && lab >= 60; }
+    int tenths() const { return written * 6 + lab * 4; }
+};
+struct Candidate { std::string id; int value; };
+using Book = std::map<std::string, Score>;
+
+bool apply_row(Book& book, const std::string& line) {
+    std::istringstream in(line);
+    std::string op, id, tail;
+    Score s{};
+    if (!(in >> op >> id >> s.written >> s.lab) || (in >> tail)) return false;
+    if (id.size() != 4 || id.find_first_not_of("0123456789") != std::string::npos)
+        return false;
+    if (s.written < 0 || s.written > 100 || s.lab < 0 || s.lab > 100)
+        return false;
+    if (op == "ADD") return book.emplace(id, s).second;
+    auto it = book.find(id);
+    if (op != "FIX" || it == book.end()) return false;
+    it->second = s;
+    return true;
+}
+
+std::vector<Candidate> awards(const Book& book, std::size_t limit) {
+    std::vector<Candidate> rows;
+    if (limit == 0) return rows;
+    for (const auto& [id, score] : book)
+        if (score.eligible()) rows.push_back({id, score.tenths()});
+    std::sort(rows.begin(), rows.end(), [](const Candidate& a, const Candidate& b) {
+        if (a.value != b.value) return a.value > b.value;
+        return a.id < b.id;
+    });
+    if (rows.size() > limit) {
+        const int cutoff = rows[limit - 1].value;
+        std::erase_if(rows, [cutoff](const Candidate& c) { return c.value < cutoff; });
+    }
+    return rows;
+}
+
+int main() {
+    Book book;
+    std::string line;
+    int number = 0, rejected = 0;
+    while (std::getline(std::cin, line)) {
+        ++number;
+        if (!apply_row(book, line)) {
+            std::cerr << "reject " << number << '\n';
+            ++rejected;
+        }
+    }
+    if (std::cin.bad()) return 2;
+    const auto winners = awards(book, 2);
+    for (const auto& c : winners)
+        std::cout << c.id << " " << c.value / 10 << "." << c.value % 10 << '\n';
+    std::cout << "winners=" << winners.size() << " rejected=" << rejected << '\n';
+}
+```
+
+### 验证并列与更正
+
+将下面内容保存为无 BOM 的 UTF-8 文件 `scores.txt`。用 `g++ -std=c++20 -Wall -Wextra -O2 awards.cpp -o awards` 编译。PowerShell 执行 `Get-Content scores.txt | .\awards.exe`，在 Bash 中执行 `./awards < scores.txt`。
+
+```text
+ADD 0001 90 90
+ADD 0002 80 80
+ADD 0003 70 70
+ADD 0004 100 59
+FIX 0003 90 65
+ADD 0002 100 100
+FIX 0001 105 60
+```
+
+第 5 行把 0003 的分数改成 90 × 0.6 + 65 × 0.4 = 80，与 0002 并列。0004 即使总分达到 83.6，实验没有及格。第 6、7 行分别因重复登记、非法分数被拒绝。标准错误有两条 reject，标准输出为：
+
+```text
+0001 90.0
+0002 80.0
+0003 80.0
+winners=3 rejected=2
+```
+
+### 复杂度、错误复现与交付
+
+设输入有 N 行，最终有 U 个学号、M 名合格者。按固定长度记录估计，登记与更正耗时 O(N log(U+1))，排序 O(M log M)，快照额外占用 O(M)。仅保留两个元素的小顶堆无法直接列出全部并列获奖者；可先求门槛，再扫描已保存的最终成绩。
+
+| 需要独立补的测试 | 预期 | 对应的错误实现 |
+| --- | --- | --- |
+| 空文件、配额为 0 | 空结果，无越界 | 在判断大小前就取第 2 名 |
+| 两人成绩均 60，第三人 59、100 | 只有两人合格 | 只检查综合分 |
+| 三名合格者同分 | 三人按学号递增输出 | 用 resize(2) 丢掉并列者 |
+| 对不存在的 0009 执行 FIX | 返回失败，容器大小不变 | map 的下标访问意外创建默认记录 |
+| 以 90.5 或多余列结尾 | 拒绝整行 | 只解析合法前缀 |
+
+把两个函数移到库中，通过 CMake 构建命令行程序和测试目标。提交能重复执行的测试、七行输入、输出对照和一次更正前后的差异报告。进阶要求是保存每次有效修改的旧值，用逆序回放撤销最近一次更正，再重新计算门槛。
+
+### 第二轮开发：个人复核、分数段报表与撤销
+
+教务员收到申诉后，要查询个人分项、查看一项更正会影响多少人，并在输错时撤销。原来只保留最终分数，无法知道上一次的值。现在用一个栈记录每次成功修改之前的状态，每条记录只保存一个学号。若旧值为空，表示这次操作是新增，撤销时应删除它。
+
+在 awards.cpp 的 include 区加入 `#include <optional>`。将以下定义放在 apply_row 和 awards 后、main 前。参数 const Book& 保证报表不会偷偷修改成绩。
+
+```cpp
+struct Change { std::string id; std::optional<Score> before; };
+
+bool edit(Book& book, std::vector<Change>& history, const std::string& line) {
+    std::istringstream input(line);
+    std::string op, id;
+    if (!(input >> op >> id)) return false;
+    auto it = book.find(id);
+    Change change{id, std::nullopt};
+    if (it != book.end()) change.before = it->second;
+    if (!apply_row(book, line)) return false;
+    history.push_back(change);
+    return true;
+}
+
+bool undo(Book& book, std::vector<Change>& history) {
+    if (history.empty()) return false;
+    auto change = history.back();
+    if (change.before) book.insert_or_assign(change.id, *change.before);
+    else book.erase(change.id);
+    history.pop_back();
+    return true;
+}
+
+void summary(const Book& book) {
+    int high = 0, normal = 0, excluded = 0;
+    for (const auto& [id, s] : book) {
+        if (!s.eligible()) ++excluded;
+        else if (s.tenths() >= 800) ++high;
+        else ++normal;
+    }
+    std::cout << high << " " << normal << " " << excluded << '\n';
+}
+```
+
+在 main 声明 `std::vector<Change> history;`。把原先判断 !apply_row 的调用改成 `!edit(book, history, line)`。在该判断之前处理命令，读到 UNDO 就调用 undo，读到 SUMMARY 就调用 summary，调用后 continue。个人查询 SHOW 0003 用 find 取得迭代器，若等于 end 则显示不存在，否则打印两项原始成绩及资格。查询和错误行都不入撤销栈。
+
+**验证操作次序**。给原七行样本末尾依次追加 SUMMARY、UNDO、SUMMARY。第一次应输出 3 0 1，撤销的是第 5 行有效更正，后两条错误没有入栈。第二次为 2 1 1，最终只有 0001、0002 获奖。再次撤销会删除最后新增的 0004。不要把迭代器或局部变量的引用存到历史里，删除对象后引用可能失效。
+
+本版只在内存充足的单进程里练习撤销。若要保证追加历史失败时成绩也不变，可在副本上准备修改并在全部成功后交换，再比较复制整个容器的成本。验收时额外提交一例空栈撤销和一例 79.8 分的边界分组。

@@ -9,7 +9,7 @@ next: false
 
 # 学习资料
 
-79 门课程，从基础原理到实战练习。按[推荐顺序](/atlas.html)选课，长课可按阶段练习并自查，支持分段阅读和下载完整 Markdown。查命令、排故障或比较方案，请看[笔记](/notes.html)。
+81 门课程，从基础原理到实战练习。按[推荐顺序](/atlas.html)选课，长课可按阶段练习并自查，支持分段阅读和下载完整 Markdown。查命令、排故障或比较方案，请看[笔记](/notes.html)。
 
 ## Agent 与项目实践
 
@@ -32,12 +32,13 @@ next: false
 
 ## Java 基础与工程
 
-- [Java 基础阶段 1～3 详细教程 · 11 段](/study/java-basics/)
+- [Java 基础阶段 1～3 详细教程 · 12 段](/study/java-basics/)
 - [Java 第四阶段：开发工具与工程能力详细教程 · 13 段](/study/java-tooling/)
 - [Java JVM 详细学习教程 · 32 段](/study/java-jvm/)
-- [Java 多线程与并发编程详细学习教程 · 48 段](/study/java-concurrency/)
-- [Java NIO 详细学习教程 · 38 段](/study/java-nio/)
+- [Java 多线程与并发编程详细学习教程 · 49 段](/study/java-concurrency/)
+- [Java NIO 详细学习教程 · 39 段](/study/java-nio/)
 - [TaskHub 团队任务协作系统需求说明书 · 8 段](/study/taskhub/)
+- [TaskHub 完整项目开发实战：从需求到上线验收 · 9 段](/study/taskhub-lab/)
 - [Java 设计模式详解：用代码理解 23 种模式 · 6 段](/study/java-patterns/)
 - [Java 反射、注解与动态代理：实现一个微型调用框架 · 7 段](/study/java-reflection/)
 - [Netty 网络编程：从字节流到可靠的长连接 · 5 段](/study/netty/)
@@ -52,6 +53,7 @@ next: false
 - [Java Spring 详细学习教程 · 36 段](/study/java-spring/)
 - [Java Spring Boot 详细学习教程 · 37 段](/study/java-springboot/)
 - [Java Spring MVC 详细学习教程 · 35 段](/study/java-springmvc/)
+- [Spring 综合实战：从空目录交付课程预约系统 · 10 段](/study/spring-project/)
 - [Java 登录认证：Session 与 JWT 详细学习教程 · 40 段](/study/java-auth/)
 - [Spring Security 深入实战：登录、授权与访问控制测试 · 5 段](/study/spring-security/)
 - [Spring WebFlux 响应式编程：从订阅到背压 · 5 段](/study/webflux/)
@@ -86,10 +88,10 @@ next: false
 
 ## 编程语言入门
 
-- [Go 语言从入门到高级详细学习教程 · 19 段](/study/go-guide/)
-- [Rust 从入门到高级详细教程 · 26 段](/study/rust-guide/)
-- [C++ 从入门到高级详细教程 · 16 段](/study/cpp-guide/)
-- [Python 从入门到高级：从第一行代码到异步服务 · 12 段](/study/python-guide/)
+- [Go 语言从入门到高级详细学习教程 · 20 段](/study/go-guide/)
+- [Rust 从入门到高级详细教程 · 27 段](/study/rust-guide/)
+- [C++ 从入门到高级详细教程 · 17 段](/study/cpp-guide/)
+- [Python 从入门到高级：从第一行代码到异步服务 · 13 段](/study/python-guide/)
 
 ## Python 与 Web 开发
 

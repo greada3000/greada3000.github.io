@@ -34,9 +34,11 @@ const aliases = new Map([
   ["Java-多线程与并发编程详细学习教程","java-concurrency"],
   ["Java-NIO详细学习教程","java-nio"],
   ["TaskHub项目需求说明书","taskhub"],
+  ["taskhub-lab","taskhub-lab"],
   ["Java-Spring详细学习教程","java-spring"],
   ["Java-SpringBoot详细学习教程","java-springboot"],
   ["Java-SpringMVC详细学习教程","java-springmvc"],
+  ["spring-project","spring-project"],
   ["Java-登录认证-Session与JWT详细学习教程","java-auth"],
   ["Java阶段5-数据库详细教程","java-database"],
   ["Java-MyBatis详细学习教程","java-mybatis"],
@@ -186,14 +188,16 @@ for (const [name, slug, category, sourcePath] of entries) {
   // Keep segment URLs and saved reading positions stable when a course moves.
   const splitByChapter = courses.includes(slug) ||
     ["java-testing", "python-testing", "agent-evaluation",
-     "agent-foundations", "rag-guide"].includes(slug);
+     "agent-foundations", "rag-guide", "spring-project", "taskhub-lab"].includes(slug);
   for (const [index, token] of tokens.entries()) {
     const heading = token.type === "heading_open";
     const chapter = heading && /^h[12]$/.test(token.tag);
     const text = heading ? tokens[index + 1].content : "";
     const topLevel = token.level === 0 && token.nesting !== -1 && token.map;
     const distance = topLevel ? token.map[0] - startLine : 0;
-    if (hasContent && ((chapter && (splitByChapter || distance >= 120)) || distance >= 240)) {
+    // A final project gets its own page without reflowing earlier chapters.
+    const project = chapter && text.startsWith("系统实战｜");
+    if (hasContent && ((chapter && (splitByChapter || project || distance >= 120)) || distance >= 240)) {
       sections.push({ start: startLine, end: token.map[0], label });
       startLine = token.map[0];
       label = heading ? text : sectionTitle + "（续）";
