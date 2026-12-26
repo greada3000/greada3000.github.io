@@ -27,7 +27,7 @@ pnpm run dev --port 5173
 
 ## 内容与阅读功能
 
-当前共 79 份学习文档和 36 篇笔记。课程按以下主题组织。
+当前共 79 份学习文档和 39 篇笔记。课程按以下主题组织。
 
 初次访问可先选择[推荐学习顺序](https://greada3000.github.io/atlas.html)。方向、阶段与学习目标维护在 [learningPaths.js](docs/.vitepress/theme/learningPaths.js)，课程通过稳定的 slug 引用，分类仍由目录决定。
 

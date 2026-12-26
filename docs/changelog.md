@@ -6,6 +6,10 @@ sidebar: false
 
 # 更新日志
 
+## 2026 年 12 月 26 日
+
+- 笔记新增「编程基础」分类。对照 Java 与 Python 的[键盘输入与控制台输出](/notes/java-python-io.html)、[文件读写与目录管理](/notes/java-python-files.html)、[字符串处理与正则表达式](/notes/java-python-strings.html)。用矩阵统计、文件归档和配置解析练习输入校验、换行处理和错误定位，附可运行程序和自测数据。
+
 ## 2026 年 12 月 24 日
 
 - 扩写 [JavaScript](/study/javascript-guide/) 和 [TypeScript](/study/typescript-guide/)，每篇 12 节。用清单练习函数调用、异步并发、类型推导和批量导入，并用自动化测试验证同名任务和迟到响应。
