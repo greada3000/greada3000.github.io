@@ -8,6 +8,10 @@ sidebar: false
 
 ## 2026 年 12 月 26 日
 
+- 新增 [Agent 开发岗面试指南](/notes/agent-interview.html)，按岗位对照 12 项能力的掌握程度，用学习助手案例练习检索、工具审批、超时恢复、评测和容量估算，附模拟面试评分表。
+
+- 新增 [Java 开发岗面试指南](/notes/java-interview.html)，按岗位列出 12 项能力的掌握程度，结合任务认领练习线程池饱和、双会话竞争、连接容量估算与灰度发布，附百分制模拟面试和七天复习计划。
+
 - 笔记新增「编程基础」分类。对照 Java 与 Python 的[键盘输入与控制台输出](/notes/java-python-io.html)、[文件读写与目录管理](/notes/java-python-files.html)、[字符串处理与正则表达式](/notes/java-python-strings.html)。用矩阵统计、文件归档和配置解析练习输入校验、换行处理和错误定位，附可运行程序和自测数据。
 
 ## 2026 年 12 月 24 日
