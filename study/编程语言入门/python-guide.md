@@ -93,15 +93,15 @@ assert a == ["SQL", "Python"] and b is not a
 
 append 修改原列表，所有引用都可观察到变化。加法创建新列表，重新绑定 b 不会改变 a。== 比较值，is 比较对象身份。判断是否缺省用 is None；整数和字符串可能被复用，不要用身份判断内容相等。
 
-|类型|表示与选择|容易遗漏的边界|
-|---|---|---|
-|int|可增长精度的整数，保存计数、分、ID|大整数的运算成本随位数增加|
-|float|通常是二进制双精度，适合测量|0.1 无法精确表示，比较误差用 math.isclose|
-|Decimal|十进制数，适合金额，明确舍入规则|从字符串构造，避免带入浮点误差|
-|bool|True、False，是 int 的子类|接口只收整数时要主动排除 True|
-|str|Unicode 文本，按码点索引|码点数与屏幕宽度、字节数不同|
-|bytes / bytearray|不可变或可变的字节序列|读网络与二进制文件时再按协议解码|
-|None|明确表达没有值|不要把合法的 0 与缺失混为一类|
+| 类型              | 表示与选择                         | 容易遗漏的边界                            |
+| ----------------- | ---------------------------------- | ----------------------------------------- |
+| int               | 可增长精度的整数，保存计数、分、ID | 大整数的运算成本随位数增加                |
+| float             | 通常是二进制双精度，适合测量       | 0.1 无法精确表示，比较误差用 math.isclose |
+| Decimal           | 十进制数，适合金额，明确舍入规则   | 从字符串构造，避免带入浮点误差            |
+| bool              | True、False，是 int 的子类         | 接口只收整数时要主动排除 True             |
+| str               | Unicode 文本，按码点索引           | 码点数与屏幕宽度、字节数不同              |
+| bytes / bytearray | 不可变或可变的字节序列             | 读网络与二进制文件时再按协议解码          |
+| None              | 明确表达没有值                     | 不要把合法的 0 与缺失混为一类             |
 
 ```python
 from decimal import Decimal, ROUND_HALF_UP
@@ -394,7 +394,7 @@ def points(entries: list[Entry], rule: Scorer) -> int:
 assert points([Entry("SQL", 80)], Capped()) == 60
 ```
 
-访问实例方法时描述符把实例绑定给 self。super 按方法解析顺序继续查找，遇到多重继承时可打印 Capped.__mro__。Protocol 用方法形状描述能力，第三方类只要提供相同签名也能参与静态检查。若不同课程的规则可以运行时组合，把规则当参数通常比为每种组合创建子类更简单。
+访问实例方法时描述符把实例绑定给 self。super 按方法解析顺序继续查找，遇到多重继承时可打印 Capped.**mro**。Protocol 用方法形状描述能力，第三方类只要提供相同签名也能参与静态检查。若不同课程的规则可以运行时组合，把规则当参数通常比为每种组合创建子类更简单。
 
 dataclass 生成初始化与值比较等方法。frozen 限制属性重新赋值，slots 限制一般实例的属性布局。若每个实例要拥有独立列表，使用 field(default_factory=list)。类属性则由多个实例共享，适合常量，容易误用为用户级缓存。
 
@@ -428,7 +428,7 @@ vars(x)["duration"] = -1
 print(x.duration, x.label(), [c.__name__ for c in Lesson.__mro__])
 ```
 
-类体执行产生名字空间，默认元类 type 构造类对象并通知描述符字段名。读 duration 时，带写入协议的数据描述符优先于实例字典中的同名项，结果仍为 25。值保存在实例上，否则两位学生可能共享一个时长。普通实例方法也靠描述符绑定 self。super 沿实际对象的 MRO 前进，Audited 后面是 Paid，输出 audit/paid/entry。交换两个基类观察顺序。只需登记子类时先考虑 __init_subclass__，需要统筹类创建才考虑自定义元类。
+类体执行产生名字空间，默认元类 type 构造类对象并通知描述符字段名。读 duration 时，带写入协议的数据描述符优先于实例字典中的同名项，结果仍为 25。值保存在实例上，否则两位学生可能共享一个时长。普通实例方法也靠描述符绑定 self。super 沿实际对象的 MRO 前进，Audited 后面是 Paid，输出 audit/paid/entry。交换两个基类观察顺序。只需登记子类时先考虑 **init_subclass**，需要统筹类创建才考虑自定义元类。
 
 ## 7. 迭代器、生成器、异常与文件
 
@@ -504,7 +504,7 @@ workspace/
   pyproject.toml
 ```
 
-rules.py 只写纯函数，__main__.py 中用 `from .rules import total`，从 workspace 执行 `python -m studylog`。直接运行包内文件会失去预期的包上下文。第一次 import 运行模块顶层语句并缓存到 sys.modules，因此不要在导入时启动服务器、创建进程或连接远端。检查导入目标可打印模块的 __file__，尤其要避免把自己的文件命名为 json.py。
+rules.py 只写纯函数，`__main__`.py 中用 `from .rules import total`，从 workspace 执行 `python -m studylog`。直接运行包内文件会失去预期的包上下文。第一次 import 运行模块顶层语句并缓存到 sys.modules，因此不要在导入时启动服务器、创建进程或连接远端。检查导入目标可打印模块的 **file**，尤其要避免把自己的文件命名为 json.py。
 
 ```python
 from collections.abc import Iterable
